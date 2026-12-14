@@ -4,10 +4,12 @@ Serveur Node.js (Express + MongoDB + Cloudinary + Brevo), protégé par Cloudfla
 annuaire des entreprises membres, inscription des sociétés avec pièces justificatives, opportunités d’affaires, mises en relation,
 statistiques de fréquentation, et **administration complète** servie sur un **lien secret à part**.
 
+**Aucun sous-domaine.** Le site est sur le domaine du club ; le serveur garde son adresse Render ; l'administration est un lien secret à part.
+
 ```
-Visiteurs / membres ──► site public (Vercel, dépôt Le-Diademe)  ──┐
-                                                                    ├─► Cloudflare ─► ce serveur (Render) ─► MongoDB Atlas · Cloudinary · Brevo
-Administrateurs ──────► lien secret  https://<ADMIN_ORIGIN>/<ADMIN_PATH>/ ┘
+Visiteurs / membres ──► https://ton-domaine.com (Cloudflare + Vercel) ──/api/*──► serveur Render ──► MongoDB Atlas · Cloudinary · Brevo
+                                     (fichiers : envoi direct au serveur avec un jeton de 10 min)
+Administrateurs ──────► https://<service>.onrender.com/<ADMIN_PATH>/   (lien secret, jamais affiché sur le site)
 ```
 
 ## Parcours d’inscription d’une entreprise (objectif principal)
@@ -30,11 +32,13 @@ Le club peut aussi inscrire directement une entreprise depuis l’administration
 
 ## Sécurité
 
-- **Administration sur un lien secret à part** : `https://<ADMIN_ORIGIN>/<ADMIN_PATH>/`. Interface **et** API d’administration vivent sous ce seul chemin ; la racine du serveur et toute autre adresse répondent 404. Aucun lien depuis le site.
-  - `ADMIN_ORIGIN` (facultatif) : domaine **entièrement distinct** du site, réservé à l’administration ; sur tout autre domaine, l’administration n’existe pas (404).
+- **Administration sur un lien secret à part** (pas de sous-domaine) : `https://<service>.onrender.com/<ADMIN_PATH>/`. Interface **et** API d’administration vivent sous ce seul chemin ; la racine du serveur et toute autre adresse répondent 404. Aucun lien depuis le site.
+  - `ADMIN_ORIGIN` (facultatif, plus tard) : un **nom de domaine séparé**, réservé à l’administration ; sur toute autre adresse, l’administration n’existe pas (404).
   - `ADMIN_ALLOWED_COUNTRIES` (facultatif, ex. `SN,FR`) : pays autorisés (Cloudflare) ; ailleurs, 404.
 - **Connexion administrateur** : mot de passe fort (bcrypt coût 12, 12 caractères min.), **code à 6 chiffres par e-mail** (double vérification), blocage 15 min après 5 échecs, **alerte e-mail à chaque connexion** (date, pays, IP), déconnexion après **30 min d’inactivité** (`ADMIN_IDLE_MINUTES`), session de 4 h maximum, cookie `__Host-` HttpOnly Secure SameSite=Strict, jeton **CSRF** sur chaque écriture, contrôle d’origine, rôles (super-administrateur, administrateur, modérateur).
-- **Cloudflare** : verrou d’origine (`CLOUDFLARE_ORIGIN_SECRET`) — toute requête qui ne passe pas par Cloudflare est refusée (403) ; **Turnstile** anti-robots sur l’inscription, les codes et le contact ; adresse et pays réels du visiteur (`CF-Connecting-IP`, `CF-IPCountry`).
+- **Cloudflare** protège le domaine du site ; **Turnstile** anti-robots sur l’inscription, les codes et le contact. Le site relaie les appels vers le serveur avec un secret partagé (`PROXY_SECRET`) qui transmet l’adresse IP et le pays réels du visiteur (limites de débit, statistiques, journal).
+- Verrou Cloudflare de l’origine (`CLOUDFLARE_ORIGIN_SECRET`) : disponible seulement si le serveur a un jour un nom de domaine passant par Cloudflare (une adresse `onrender.com` ne peut pas l’être).
+- **Envoi des fichiers** directement au serveur avec un jeton personnel de 10 minutes (jamais par le cookie), jusqu’à 10 Mo.
 - **Pièces justificatives privées** sur Cloudinary (type `authenticated`) : ouvertes uniquement par un lien signé valable 10 minutes ; chaque consultation est journalisée.
 - **Fichiers vérifiés par leur contenu réel** (PDF, JPG, PNG, WebP) : un fichier renommé ou un SVG est refusé ; jamais écrit sur le disque.
 - **Membres** : connexion par code e-mail (haché, 10 min, 5 essais), réponses identiques que le compte existe ou non, cookie HttpOnly séparé de l’administration.
@@ -64,32 +68,33 @@ Cluster, utilisateur avec mot de passe fort, **Network Access** `0.0.0.0/0`, cha
 Clé API (**SMTP & API → API Keys**) et adresse d’expédition validée (**Senders**).
 
 ### 4. Render (service web)
-Runtime **Node** · Build `npm install` · Start `npm start` · Health Check Path `/api/health` · région Frankfurt.
-Variables d’environnement : voir `.env.example`. **Générer `ADMIN_PATH`** (lien secret) :
+Runtime **Node** · Build `npm install` · Start `npm start` · Health Check Path `/api/health` · région Frankfurt. Pas de domaine personnalisé : le service garde son adresse `…onrender.com`.
+Variables d’environnement : voir `.env.example`. Générer les secrets :
 ```bash
-node -e "console.log('gestion-' + require('node:crypto').randomBytes(12).toString('base64url'))"
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"                       # JWT_SECRET
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"                       # PROXY_SECRET (même valeur dans Vercel)
+node -e "console.log('gestion-' + require('node:crypto').randomBytes(12).toString('base64url'))"    # ADMIN_PATH
 ```
 
-### 5. Cloudflare
-1. DNS : un enregistrement **CNAME** (proxy orange activé) vers `<service>.onrender.com` pour l’adresse de l’API, et un autre pour `ADMIN_ORIGIN` si vous utilisez un domaine dédié à l’administration. Ajoutez ces domaines dans Render → **Custom Domains**.
-2. **SSL/TLS** : mode **Full (strict)** ; **Always Use HTTPS** activé.
-3. **Rules → Transform Rules → Modify Request Header** : pour ces domaines, *Set static* `x-diademe-origin` = la valeur de `CLOUDFLARE_ORIGIN_SECRET`. Dès lors, l’accès direct à `…onrender.com` est refusé.
-4. **Turnstile** : créez un widget pour le domaine du site ; clé publique → `TURNSTILE_SITE_KEY`, clé secrète → `TURNSTILE_SECRET_KEY`.
-5. Conseillé : **WAF** (règles gérées), **Bot Fight Mode**, et une règle de limitation sur `/<ADMIN_PATH>/*`.
+### 5. Cloudflare (domaine du site)
+1. Le domaine du site pointe vers Vercel (enregistrements fournis par Vercel), proxy Cloudflare activé ; **SSL/TLS** en mode **Full (strict)**, **Always Use HTTPS**.
+2. **Turnstile** : widget pour le domaine du site ; clé publique → `TURNSTILE_SITE_KEY`, clé secrète → `TURNSTILE_SECRET_KEY`.
+3. Conseillé : **WAF** (règles gérées) et **Bot Fight Mode**.
 
 ### 6. Premier démarrage
 S’il n’existe aucun administrateur, `ADMIN_EMAIL` / `ADMIN_PASSWORD` crée le **super-administrateur**. Les paramètres du club, 11 secteurs et 4 pages (vides, masquées) sont créés ; rien d’existant n’est écrasé.
-Connectez-vous sur `https://<ADMIN_ORIGIN>/<ADMIN_PATH>/`, puis **retirez `ADMIN_PASSWORD`** de Render.
+Connectez-vous sur `https://<service>.onrender.com/<ADMIN_PATH>/`, puis **retirez `ADMIN_PASSWORD`** de Render.
 Mot de passe oublié : `ADMIN_PASSWORD` + `ADMIN_RESET=true`, redémarrage, connexion, puis retirer ces deux variables.
 
 ### 7. Contrôle
 ```bash
-npm run smoke-test -- https://api.votre-domaine.com <ADMIN_PATH> https://www.votre-domaine.com
+npm run smoke-test -- https://<service>.onrender.com <ADMIN_PATH> https://ton-domaine.com
 ```
 
 ## Points d’accès pour le site public
 
-Toutes les requêtes du site : `credentials: 'include'` (cookie de l’espace membre), depuis une adresse listée dans `FRONTEND_ORIGIN`.
+Le site appelle ces adresses **sur son propre domaine** (`/api/...`), relayées vers Render avec `PROXY_SECRET` : le cookie de l’espace membre reste celui du site.
+Envoi de fichiers : `GET /api/member/upload-token` puis envoi direct à `uploadUrl` avec `Authorization: Bearer <token>`.
 Formulaires protégés : envoyer `turnstileToken` (et laisser vide le champ piège `website`).
 
 | Méthode | Adresse | Rôle |
@@ -113,6 +118,7 @@ Formulaires protégés : envoyer `turnstileToken` (et laisser vide le champ piè
 | POST | `/api/member/company/logo` · `/cover` · `/gallery` (multipart `file`) | Images |
 | POST/DELETE | `/api/member/company/documents` (multipart `file`, `kind`, `label`) · `/documents/:id` | Pièces justificatives |
 | GET | `/api/member/company/documents/:id/url` | Lien signé (10 min) |
+| GET | `/api/member/upload-token` | Jeton d’envoi direct des fichiers (10 min) |
 | GET/POST/PUT/DELETE | `/api/member/opportunities` (+ `/:id/close`) | Mes opportunités |
 | GET/POST/PATCH | `/api/member/requests?box=inbox\|sent` · `/requests/:id` | Mises en relation |
 

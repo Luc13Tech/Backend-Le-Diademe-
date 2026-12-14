@@ -6,7 +6,8 @@ import { HttpError } from '../utils/httpError.js';
  * Sécurité Cloudflare.
  * 1. Verrou d'origine : Cloudflare ajoute un en-tête secret à chaque requête (règle de transformation).
  *    Sans cet en-tête, la requête n'est pas passée par Cloudflare (accès direct à …onrender.com) : refusée.
- * 2. Adresse et pays réels du visiteur : en-têtes CF-Connecting-IP et CF-IPCountry.
+ * 2. Adresse et pays réels du visiteur : en-têtes CF-Connecting-IP / CF-IPCountry, ou transmis par le site
+ *    (Vercel) avec le secret PROXY_SECRET.
  * 3. Turnstile : vérification anti-robots des formulaires (inscription, codes, contact, mises en relation).
  */
 const same = (a, b) => {
@@ -21,11 +22,16 @@ export function cloudflareGuard(req, _res, next) {
   // La sonde de santé de Render appelle directement le service : toujours autorisée.
   if (secret && !viaCloudflare && req.path !== '/api/health') return next(new HttpError(403, 'Accès direct refusé.'));
 
-  const cfIp = viaCloudflare ? (req.get('cf-connecting-ip') || '').trim() : '';
-  req.clientIp = /^[0-9a-fA-F:.]{3,45}$/.test(cfIp) ? cfIp : req.ip || '';
-  const cc = (req.get('cf-ipcountry') || '').trim().toUpperCase();
-  req.countryCode = viaCloudflare && /^[A-Z]{2}$/.test(cc) && !['XX', 'T1'].includes(cc) ? cc : '';
+  // Appels relayés par le site (Vercel) : adresse et pays transmis seulement si le secret partagé est correct.
+  const viaSite = Boolean(env.proxySecret) && same(req.get('x-diademe-proxy') || '', env.proxySecret);
+  const rawIp = viaSite ? req.get('x-client-ip') : viaCloudflare ? req.get('cf-connecting-ip') : '';
+  const rawCc = viaSite ? req.get('x-client-country') : viaCloudflare ? req.get('cf-ipcountry') : '';
+  const ip = String(rawIp || '').split(',')[0].trim();
+  const cc = String(rawCc || '').trim().toUpperCase();
+  req.clientIp = /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : req.ip || '';
+  req.countryCode = /^[A-Z]{2}$/.test(cc) && !['XX', 'T1'].includes(cc) ? cc : '';
   req.viaCloudflare = viaCloudflare;
+  req.viaSite = viaSite;
   return next();
 }
 

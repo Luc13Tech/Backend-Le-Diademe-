@@ -13,7 +13,8 @@ import { parseCompanyInput } from '../services/companyInput.js';
 import { EDITABLE_FIELDS, LOCKED_AFTER_APPROVAL, companyView, missingForSubmission } from '../services/companyService.js';
 import { mailEnabled, notifyAdmins, sendBusinessRequest, sendMemberCode } from '../services/mailer.js';
 import { privateDocumentUrl, uploadImage, uploadPrivateDocument } from '../services/media.js';
-import { clearMemberCookie, readMember, requireMember, setMemberCookie } from '../services/memberSession.js';
+import { UPLOAD_SECONDS, clearMemberCookie, readMember, requireMember, requireMemberOrUpload, setMemberCookie, uploadToken } from '../services/memberSession.js';
+import { env } from '../config/env.js';
 import { getSettings } from '../services/settingsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { countryName } from '../utils/countries.js';
@@ -234,6 +235,16 @@ router.post(
   })
 );
 
+// Autorisation d'envoi direct des fichiers vers ce serveur (voir requireMemberOrUpload).
+router.get(
+  '/upload-token',
+  accountLimiter,
+  requireMember,
+  asyncHandler(async (req, res) => {
+    res.json({ token: uploadToken(req.member), uploadUrl: `${env.publicOrigin}/api/member`, expiresInSeconds: UPLOAD_SECONDS });
+  })
+);
+
 // ───────── Fiche de l'entreprise ─────────
 
 router.get(
@@ -292,7 +303,7 @@ for (const field of ['logo', 'cover']) {
   router.post(
     `/company/${field}`,
     uploadLimiter,
-    requireMember,
+    requireMemberOrUpload,
     imageUpload,
     asyncHandler(async (req, res) => {
       const c = await ownCompany(req.member);
@@ -309,7 +320,7 @@ for (const field of ['logo', 'cover']) {
 router.post(
   '/company/gallery',
   uploadLimiter,
-  requireMember,
+  requireMemberOrUpload,
   imageUpload,
   asyncHandler(async (req, res) => {
     const c = await ownCompany(req.member);
@@ -342,7 +353,7 @@ router.delete(
 router.post(
   '/company/documents',
   uploadLimiter,
-  requireMember,
+  requireMemberOrUpload,
   documentUpload,
   asyncHandler(async (req, res) => {
     const c = await ownCompany(req.member);

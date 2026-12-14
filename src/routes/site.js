@@ -18,7 +18,7 @@ router.use(
   cors({
     origin: env.origins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true, // cookie de l'espace membre
     maxAge: 600,
   })

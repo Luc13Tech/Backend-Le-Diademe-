@@ -54,6 +54,9 @@ export const env = {
     // Double vérification : mot de passe + code envoyé par e-mail (actif dès que Brevo est configuré).
     twoFactor: bool('ADMIN_2FA', true),
   },
+  // Secret partagé avec le site (Vercel) : le site relaie les appels du navigateur vers l'API
+  // et transmet l'adresse IP et le pays réels du visiteur. Sans ce secret, ces informations sont ignorées.
+  proxySecret: get('PROXY_SECRET'),
   cloudflare: {
     // Clé secrète de Cloudflare Turnstile (anti-robots des formulaires). Vide = désactivé.
     turnstileSecret: get('TURNSTILE_SECRET_KEY'),
@@ -97,6 +100,7 @@ export function assertEnv(keys) {
   if (!env.mail.apiKey || !env.mail.from) {
     console.warn('[config] BREVO_API_KEY / MAIL_FROM absents : aucun e-mail ne partira (inscription par code indisponible).');
   }
+  if (isProd && env.proxySecret.length < 24) console.warn('[config] PROXY_SECRET absent ou trop court : adresse IP et pays des visiteurs du site non transmis.');
   if (!env.cloudflare.turnstileSecret) console.warn('[config] TURNSTILE_SECRET_KEY absent : protection anti-robots Turnstile désactivée.');
   if (isProd && !env.cloudflare.originSecret) console.warn('[config] CLOUDFLARE_ORIGIN_SECRET absent : le serveur reste joignable sans passer par Cloudflare.');
 }

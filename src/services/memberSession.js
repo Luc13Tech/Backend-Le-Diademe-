@@ -40,6 +40,37 @@ export async function readMember(req) {
   }
 }
 
+/**
+ * Jeton d'envoi de fichiers (10 minutes) : le site l'obtient par l'API (cookie de session), puis envoie
+ * logo, images et pièces DIRECTEMENT au serveur, sans passer par Vercel (fichiers jusqu'à 10 Mo).
+ */
+export const UPLOAD_SECONDS = 600;
+export function uploadToken(member) {
+  return jwt.sign({ sub: String(member._id), tv: member.tokenVersion || 0, aud: 'upload' }, `${KEY()}:envoi`, { algorithm: 'HS256', expiresIn: UPLOAD_SECONDS });
+}
+
+/** Membre connecté par cookie, ou par jeton d'envoi (« Authorization: Bearer … ») pour les envois de fichiers. */
+export const requireMemberOrUpload = asyncHandler(async (req, _res, next) => {
+  const auth = req.get('authorization') || '';
+  if (auth.startsWith('Bearer ')) {
+    try {
+      const p = jwt.verify(auth.slice(7).trim(), `${KEY()}:envoi`, { algorithms: ['HS256'], audience: 'upload' });
+      const m = await Member.findById(p.sub);
+      if (m && !m.deletedAt && m.status === 'active' && (m.tokenVersion || 0) === p.tv) {
+        req.member = m;
+        return next();
+      }
+    } catch {
+      /* jeton invalide : refusé ci-dessous */
+    }
+    throw new HttpError(401, 'Autorisation d’envoi expirée. Rechargez la page.');
+  }
+  const m = await readMember(req);
+  if (!m) throw new HttpError(401, 'Connexion requise.');
+  req.member = m;
+  return next();
+});
+
 export const requireMember = asyncHandler(async (req, _res, next) => {
   const m = await readMember(req);
   if (!m) throw new HttpError(401, 'Connexion requise.');
