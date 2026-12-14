@@ -45,7 +45,7 @@ h3 { font-size: 18px; }
 .hidden { display: none !important; }
 
 /* ───── Connexion ───── */
-.login { min-height: 100%; display: grid; place-items: center; padding: 24px; background: radial-gradient(1200px 600px at 20% -10%, #2a2416 0, transparent 60%), radial-gradient(900px 500px at 110% 110%, #241f14 0, transparent 55%), var(--ink); }
+.login { min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 24px; background: radial-gradient(1200px 600px at 20% -10%, #2a2416 0, transparent 60%), radial-gradient(900px 500px at 110% 110%, #241f14 0, transparent 55%), var(--ink); }
 .login-card { width: 100%; max-width: 420px; background: var(--paper); border-radius: 14px; padding: 36px 34px 30px; box-shadow: 0 30px 80px rgba(0, 0, 0, .45); border-top: 3px solid var(--gold); }
 .login-card .brand { color: var(--ink); margin-bottom: 22px; }
 .login-card .brand .crown { color: var(--gold); }
@@ -273,3 +273,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 15px; }
   .kpi { padding: 13px 14px; }
   .kpi .value { font-size: 27px; }
 }
+
+/* Logo officiel */
+.login-logo { text-align: center; margin: -6px 0 18px; }
+.login-logo img { width: 210px; height: auto; display: inline-block; }
+.brand-tile { width: 46px; height: 46px; border-radius: 12px; background: #faf7f0; display: grid; place-items: center; flex: none; box-shadow: 0 0 0 1px rgba(198, 160, 82, .55); }
+.brand-tile img { width: 31px; height: auto; }
+.brand .t1 { margin-top: 3px; }

@@ -374,7 +374,7 @@
     const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', required: true });
     const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
     const card1 = h('div', { class: 'login-card' },
-      h('div', { class: 'brand' }, crown(), h('div', null, h('div', { class: 't1' }, 'Club d’affaires'), h('div', { class: 't2' }, 'Le Diadème'))),
+      h('div', { class: 'login-logo' }, h('img', { src: 'logo-diademe.png', alt: 'Le Diadème — Club d’affaires' })),
       h('h2', { style: { marginBottom: '4px' } }, 'Administration'),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Accès réservé aux administrateurs du club.'),
       message ? h('div', { class: 'missing', style: { marginBottom: '12px' } }, message) : null,
@@ -404,7 +404,7 @@
       const code = h('input', { class: 'input code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]{6}', required: true });
       const err2 = h('div', { class: 'missing hidden' });
       $app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'login-card' },
-        h('div', { class: 'brand' }, crown(), h('div', null, h('div', { class: 't1' }, 'Club d’affaires'), h('div', { class: 't2' }, 'Le Diadème'))),
+        h('div', { class: 'login-logo' }, h('img', { src: 'logo-diademe.png', alt: 'Le Diadème — Club d’affaires' })),
         h('h2', null, 'Vérification'),
         h('p', { class: 'muted small' }, `Un code à 6 chiffres vient d’être envoyé à ${sentTo}. Il est valable 10 minutes.`),
         err2,
@@ -468,7 +468,7 @@
     $live = h('a', { class: 'live-pill', href: '#/live' }, h('span', { class: 'live-dot' }), 'En ligne : …');
     $content = h('main', { class: 'content' });
     $sidebar = h('aside', { class: 'sidebar' },
-      h('a', { class: 'brand', href: '#/' }, crown(), h('div', null, h('div', { class: 't1' }, 'Club d’affaires'), h('div', { class: 't2' }, 'Le Diadème'))),
+      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'brand-tile' }, h('img', { src: 'logo-embleme.png', alt: '' })), h('div', null, h('div', { class: 't2' }, 'Le Diadème'), h('div', { class: 't1' }, 'Administration'))),
       $nav,
       h('div', { class: 'side-foot' }, h('div', { class: 'who' }, S.admin.name || S.admin.email), h('div', { class: 'muted small' }, S.admin.roleLabel),
         h('button', { class: 'btn sm', style: { marginTop: '10px' }, onclick: logout }, icon('logout'), 'Se déconnecter')));
