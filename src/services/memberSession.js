@@ -1,0 +1,48 @@
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env.js';
+import { Member } from '../models/Member.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { HttpError } from '../utils/httpError.js';
+
+/**
+ * Session de l'espace membre (distincte de l'administration) : cookie HttpOnly posé par l'API,
+ * 30 jours, SameSite=Lax (le site et l'API partagent le même domaine principal).
+ * Le jeton est signé avec une clé dérivée : il ne peut jamais ouvrir l'administration.
+ */
+export const MEMBER_DAYS = 30;
+export const MEMBER_COOKIE = env.isProd ? '__Host-diademe_member' : 'diademe_member';
+const KEY = () => `${env.jwtSecret}:espace-membre`;
+const cookieOptions = () => ({ httpOnly: true, secure: env.isProd, sameSite: 'lax', path: '/' });
+
+export function setMemberCookie(res, member) {
+  const token = jwt.sign({ sub: String(member._id), tv: member.tokenVersion || 0, aud: 'member' }, KEY(), { algorithm: 'HS256', expiresIn: `${MEMBER_DAYS}d` });
+  res.cookie(MEMBER_COOKIE, token, { ...cookieOptions(), maxAge: MEMBER_DAYS * 86400 * 1000 });
+}
+
+export function clearMemberCookie(res) {
+  res.clearCookie(MEMBER_COOKIE, cookieOptions());
+}
+
+/** Membre connecté (ou null) d'après le cookie. Met à jour sa présence « en ligne ». */
+export async function readMember(req) {
+  const token = req.cookies?.[MEMBER_COOKIE];
+  if (!token) return null;
+  try {
+    const p = jwt.verify(token, KEY(), { algorithms: ['HS256'], audience: 'member' });
+    const m = await Member.findById(p.sub);
+    if (!m || m.deletedAt || m.status !== 'active' || (m.tokenVersion || 0) !== p.tv) return null;
+    if (!m.lastSeenAt || Date.now() - m.lastSeenAt.getTime() > 60000) {
+      Member.updateOne({ _id: m._id }, { $set: { lastSeenAt: new Date() } }).catch(() => {});
+    }
+    return m;
+  } catch {
+    return null;
+  }
+}
+
+export const requireMember = asyncHandler(async (req, _res, next) => {
+  const m = await readMember(req);
+  if (!m) throw new HttpError(401, 'Connexion requise.');
+  req.member = m;
+  next();
+});

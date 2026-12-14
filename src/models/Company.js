@@ -1,0 +1,93 @@
+import mongoose from 'mongoose';
+import { baseOptions, lang, link, media, mediaSchema, str } from './_common.js';
+
+/**
+ * Fiche d'une entreprise membre du club.
+ * Parcours : brouillon → en attente (soumise) → validée | refusée ; suspendue possible.
+ * Les pièces justificatives sont PRIVÉES sur Cloudinary (type « authenticated ») :
+ * elles ne s'ouvrent qu'avec un lien signé de quelques minutes, depuis l'administration ou l'espace du membre.
+ */
+export const COMPANY_STATUSES = ['draft', 'pending', 'approved', 'rejected', 'suspended'];
+export const STATUS_LABELS = { draft: 'Brouillon', pending: 'En attente', approved: 'Validée', rejected: 'Refusée', suspended: 'Suspendue' };
+export const DOC_KINDS = ['rccm', 'ninea', 'statuts', 'identite', 'attestation', 'plaquette', 'autre'];
+export const DOC_LABELS = {
+  rccm: 'Registre du commerce (RCCM)',
+  ninea: 'NINEA / identifiant fiscal',
+  statuts: 'Statuts de la société',
+  identite: 'Pièce d’identité du dirigeant',
+  attestation: 'Attestation / agrément',
+  plaquette: 'Plaquette de présentation',
+  autre: 'Autre document',
+};
+export const SIZES = ['1-10', '11-50', '51-200', '201-500', '500+'];
+
+const documentSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: DOC_KINDS, required: true },
+    label: str(160),
+    fileName: str(160),
+    publicId: { type: String, required: true, maxlength: 300 },
+    resourceType: { type: String, enum: ['image', 'raw'], required: true },
+    format: { type: String, enum: ['jpg', 'png', 'webp', 'pdf'], required: true },
+    bytes: { type: Number, default: 0 },
+    status: { type: String, enum: ['pending', 'accepted', 'rejected'], default: 'pending' },
+    note: str(500),
+    uploadedAt: { type: Date, default: Date.now },
+    uploadedBy: { type: String, enum: ['member', 'admin'], default: 'member' },
+  },
+  { _id: true }
+);
+
+const gallerySchema = new mongoose.Schema({ ...mediaSchema.obj, caption: str(200) }, { _id: true });
+
+const schema = new mongoose.Schema(
+  {
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Member', default: null, index: true },
+    name: str(160, { required: true }),
+    slug: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 180, match: /^[a-z0-9-]+$/ },
+    acronym: str(40),
+    logo: media(),
+    cover: media(),
+    sector: { type: mongoose.Schema.Types.ObjectId, ref: 'Sector', default: null, index: true },
+    otherSectors: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Sector' }],
+    legalForm: str(60),
+    ninea: str(60),
+    rccm: str(80),
+    foundedYear: { type: Number, min: 1800, max: 2100, default: null },
+    size: { type: String, enum: ['', ...SIZES], default: '' },
+    country: str(80, { index: true }),
+    city: str(80),
+    address: str(300),
+    phone: str(40),
+    whatsapp: str(40),
+    email: str(200),
+    website: link(),
+    socials: { facebook: link(), linkedin: link(), instagram: link(), youtube: link(), tiktok: link(), x: link() },
+    director: { name: str(120), title: str(120) },
+    tagline: lang(200),
+    description: lang(5000),
+    services: [str(120)],
+    gallery: { type: [gallerySchema], default: [] },
+    documents: { type: [documentSchema], default: [] },
+
+    status: { type: String, enum: COMPANY_STATUSES, default: 'draft', index: true },
+    rejectionReason: str(1000),
+    submittedAt: { type: Date, default: null },
+    reviewedAt: { type: Date, default: null },
+    reviewedBy: str(200),
+    approvedAt: { type: Date, default: null },
+
+    verified: { type: Boolean, default: false }, // badge « Membre vérifié »
+    featured: { type: Boolean, default: false, index: true }, // mise en avant sur l'accueil
+    consortium: { type: Boolean, default: false, index: true }, // membre du consortium Hassaman State
+    order: { type: Number, default: 1000, min: 0, max: 100000 },
+    views: { type: Number, default: 0 },
+    createdByAdmin: { type: Boolean, default: false },
+    notes: str(3000), // notes internes de l'administration
+    deletedAt: { type: Date, default: null, index: true },
+  },
+  baseOptions
+);
+schema.index({ status: 1, deletedAt: 1, order: 1 });
+
+export const Company = mongoose.model('Company', schema);

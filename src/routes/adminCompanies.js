@@ -1,0 +1,429 @@
+import { Router } from 'express';
+import mongoose from 'mongoose';
+import { allow } from '../middleware/auth.js';
+import { documentUpload, imageUpload, readFile } from '../middleware/upload.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { BusinessRequest } from '../models/BusinessRequest.js';
+import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, STATUS_LABELS } from '../models/Company.js';
+import { Member } from '../models/Member.js';
+import { Opportunity } from '../models/Opportunity.js';
+import { audit } from '../services/audit.js';
+import { parseCompanyInput } from '../services/companyInput.js';
+import { EDITABLE_FIELDS, missingForSubmission } from '../services/companyService.js';
+import { mailEnabled, sendCompanyDecision } from '../services/mailer.js';
+import { privateDocumentUrl, uploadImage, uploadPrivateDocument } from '../services/media.js';
+import { getSettings } from '../services/settingsService.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { day, sendCsv } from '../utils/csv.js';
+import { HttpError } from '../utils/httpError.js';
+import { EMAIL_RE, body, clean, isId, pageOf, searchOr, text } from '../utils/validate.js';
+import { uniqueSlug } from '../utils/slug.js';
+
+/** Administration des entreprises : liste, fiche complète, validation, pièces, mise en avant, corbeille. */
+const router = Router();
+const T = (x) => mongoose.trusted(x);
+const PAGE = 25;
+const EDIT = allow('superadmin', 'admin');
+const SECTOR_FIELDS = 'name icon';
+
+router.param('id', (_req, _res, next, id) => (isId(id) ? next() : next(new HttpError(400, 'Identifiant invalide.'))));
+
+const findCompany = async (id) => {
+  const c = await Company.findById(id).populate('sector', SECTOR_FIELDS).populate('otherSectors', SECTOR_FIELDS).populate('owner', 'name email phone position status lastLoginAt lastSeenAt createdAt');
+  if (!c) throw new HttpError(404, 'Entreprise introuvable.');
+  return c;
+};
+
+/** Fiche complète pour l'administration. */
+async function fullView(c) {
+  const s = await getSettings();
+  const [opportunities, sent, received, history] = await Promise.all([
+    Opportunity.countDocuments({ company: c._id, deletedAt: null }),
+    BusinessRequest.countDocuments({ fromCompany: c._id, deletedAt: null }),
+    BusinessRequest.countDocuments({ toCompany: c._id, deletedAt: null }),
+    AuditLog.find({ targetType: 'company', targetId: String(c._id) }).sort({ at: -1 }).limit(40).lean(),
+  ]);
+  const o = c.toJSON();
+  o.documents = (o.documents || []).map((d) => ({ ...d, id: String(d._id), kindLabel: DOC_LABELS[d.kind] || d.kind }));
+  o.gallery = (o.gallery || []).map((g) => ({ ...g, id: String(g._id) }));
+  return {
+    ...o,
+    statusLabel: STATUS_LABELS[o.status],
+    missing: missingForSubmission(c, s.membership?.requiredDocuments || []),
+    counts: { opportunities, requestsSent: sent, requestsReceived: received },
+    history: history.map((h) => ({ at: h.at, action: h.action, by: h.actorEmail, actorType: h.actorType, label: h.label, details: h.details })),
+  };
+}
+
+function buildFilter(q) {
+  const filter = { deletedAt: q.trash === '1' ? T({ $ne: null }) : null };
+  if (COMPANY_STATUSES.includes(q.status)) filter.status = q.status;
+  if (isId(q.sector)) filter.sector = q.sector;
+  const country = clean(q.country, 80);
+  if (country) filter.country = country;
+  if (q.flag === 'featured') filter.featured = true;
+  if (q.flag === 'verified') filter.verified = true;
+  if (q.flag === 'consortium') filter.consortium = true;
+  if (q.flag === 'noowner') filter.owner = null;
+  const or = searchOr(q.q, ['name', 'acronym', 'email', 'phone', 'city', 'ninea', 'rccm', 'director.name']);
+  if (or) filter.$or = or;
+  return filter;
+}
+
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const filter = buildFilter(req.query);
+    const page = pageOf(req.query.page);
+    const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? { order: 1, name: 1 } : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
+    const [items, total, counts, countries] = await Promise.all([
+      Company.find(filter).sort(sort).skip((page - 1) * PAGE).limit(PAGE)
+        .select('name slug logo status sector city country email phone featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner documents.status')
+        .populate('sector', SECTOR_FIELDS).populate('owner', 'name email'),
+      Company.countDocuments(filter),
+      Company.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+      Company.distinct('country', { deletedAt: null }),
+    ]);
+    const trash = await Company.countDocuments({ deletedAt: T({ $ne: null }) });
+    res.json({
+      items: items.map((c) => {
+        const o = c.toJSON();
+        o.pendingDocs = (o.documents || []).filter((d) => d.status === 'pending').length;
+        o.docsCount = (o.documents || []).length;
+        delete o.documents;
+        return o;
+      }),
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / PAGE)),
+      byStatus: Object.fromEntries(counts.map((x) => [x._id, x.n])),
+      trash,
+      countries: countries.filter(Boolean).sort(),
+    });
+  })
+);
+
+router.get(
+  '/export.csv',
+  asyncHandler(async (req, res) => {
+    const items = await Company.find(buildFilter({ ...req.query, page: undefined })).sort({ name: 1 }).populate('sector', SECTOR_FIELDS).populate('owner', 'name email phone').lean();
+    sendCsv(
+      res,
+      'entreprises-diademe',
+      ['Raison sociale', 'Sigle', 'Statut', 'Secteur', 'Pays', 'Ville', 'Adresse', 'Téléphone', 'WhatsApp', 'E-mail', 'Site web', 'Dirigeant', 'Fonction', 'Forme juridique', 'NINEA', 'RCCM', 'Création', 'Effectif', 'Consortium', 'Mise en avant', 'Vérifiée', 'Compte', 'E-mail du compte', 'Téléphone du compte', 'Inscrite le', 'Validée le', 'Vues'],
+      items.map((c) => [
+        c.name, c.acronym, STATUS_LABELS[c.status], c.sector?.name?.fr || '', c.country, c.city, c.address, c.phone, c.whatsapp, c.email, c.website,
+        c.director?.name, c.director?.title, c.legalForm, c.ninea, c.rccm, c.foundedYear || '', c.size, c.consortium ? 'Oui' : 'Non', c.featured ? 'Oui' : 'Non',
+        c.verified ? 'Oui' : 'Non', c.owner?.name || '', c.owner?.email || '', c.owner?.phone || '', day(c.createdAt), day(c.approvedAt), c.views || 0,
+      ])
+    );
+  })
+);
+
+// Création directe par l'administration (ex. membres fondateurs), avec ou sans compte rattaché.
+router.post(
+  '/',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const data = await parseCompanyInput(req.body, { allowed: EDITABLE_FIELDS });
+    if (!data.name) throw new HttpError(400, 'Raison sociale requise.');
+    const b = body(req);
+    const status = COMPANY_STATUSES.includes(b.status) ? b.status : 'approved';
+    let owner = null;
+    const ownerEmail = clean(b.ownerEmail, 200).toLowerCase();
+    if (ownerEmail) {
+      owner = await Member.findOne({ email: ownerEmail, deletedAt: null });
+      if (!owner) throw new HttpError(404, 'Aucun compte membre avec cet e-mail.');
+      if (await Company.exists({ owner: owner._id, deletedAt: null })) throw new HttpError(409, 'Ce compte gère déjà une entreprise.');
+    }
+    const now = new Date();
+    const c = await Company.create({
+      ...data,
+      slug: await uniqueSlug(Company, data.name),
+      owner: owner?._id || null,
+      status,
+      consortium: b.consortium === true,
+      featured: b.featured === true,
+      verified: b.verified === true,
+      createdByAdmin: true,
+      ...(status === 'approved' ? { approvedAt: now, reviewedAt: now, reviewedBy: req.admin.email } : {}),
+    });
+    await audit(req, { action: 'company.create', targetType: 'company', targetId: c._id, label: c.name });
+    res.status(201).json(await fullView(await findCompany(c._id)));
+  })
+);
+
+router.get(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    res.json(await fullView(await findCompany(req.params.id)));
+  })
+);
+
+router.put(
+  '/:id',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const data = await parseCompanyInput(req.body, { allowed: EDITABLE_FIELDS });
+    const before = Object.fromEntries(Object.keys(data).map((k) => [k, c.get(k)]));
+    for (const [k, v] of Object.entries(data)) c.set(k, v);
+    const slug = clean(body(req).slug, 180).toLowerCase();
+    if (slug && slug !== c.slug) {
+      if (!/^[a-z0-9-]+$/.test(slug)) throw new HttpError(400, 'Adresse (slug) invalide : lettres minuscules, chiffres et tirets.');
+      if (await Company.exists({ slug, _id: T({ $ne: c._id }) })) throw new HttpError(409, 'Cette adresse est déjà utilisée.');
+      c.slug = slug;
+    }
+    await c.save();
+    await audit(req, { action: 'company.update', targetType: 'company', targetId: c._id, label: c.name, details: { fields: Object.keys(data), before: JSON.parse(JSON.stringify(before)) } });
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+// ───────── Décisions ─────────
+
+async function decide(req, c, status, reason = '') {
+  const previous = c.status;
+  c.status = status;
+  c.reviewedAt = new Date();
+  c.reviewedBy = req.admin.email;
+  if (status === 'approved') {
+    c.approvedAt = c.approvedAt || new Date();
+    c.rejectionReason = '';
+  } else {
+    c.rejectionReason = reason;
+  }
+  await c.save();
+  await audit(req, { action: `company.${status}`, targetType: 'company', targetId: c._id, label: c.name, details: { from: previous, reason } });
+  let emailed = false;
+  const notify = body(req).notify !== false;
+  if (notify && c.owner?.email && mailEnabled() && ['approved', 'rejected', 'suspended'].includes(status)) {
+    try {
+      const m = await Member.findById(c.owner._id || c.owner).select('lang name email');
+      await sendCompanyDecision({ to: m.email, name: m.name, company: c.name, status, reason, lang: m.lang });
+      emailed = true;
+    } catch (err) {
+      console.error('[mail] décision :', err.message);
+    }
+  }
+  return emailed;
+}
+
+router.post(
+  '/:id/approve',
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    if (body(req).verified === true) c.verified = true;
+    // Les pièces encore en attente sont acceptées avec la fiche.
+    for (const d of c.documents) if (d.status === 'pending') d.status = 'accepted';
+    const emailed = await decide(req, c, 'approved');
+    res.json({ ...(await fullView(await findCompany(c._id))), emailed });
+  })
+);
+
+for (const status of ['rejected', 'suspended']) {
+  router.post(
+    `/:id/${status === 'rejected' ? 'reject' : 'suspend'}`,
+    asyncHandler(async (req, res) => {
+      const reason = text(body(req).reason, 1000);
+      if (status === 'rejected' && reason.length < 5) throw new HttpError(400, 'Indiquez le motif du refus (il est envoyé au membre).');
+      const c = await findCompany(req.params.id);
+      const emailed = await decide(req, c, status, reason);
+      res.json({ ...(await fullView(await findCompany(c._id))), emailed });
+    })
+  );
+}
+
+// Remet une fiche refusée ou suspendue en brouillon / en attente / validée.
+router.post(
+  '/:id/status',
+  asyncHandler(async (req, res) => {
+    const status = body(req).status;
+    if (!['draft', 'pending', 'approved'].includes(status)) throw new HttpError(400, 'Statut inconnu.');
+    const c = await findCompany(req.params.id);
+    const emailed = await decide(req, c, status, '');
+    res.json({ ...(await fullView(await findCompany(c._id))), emailed });
+  })
+);
+
+router.patch(
+  '/:id/flags',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const b = body(req);
+    const set = {};
+    for (const k of ['featured', 'verified', 'consortium']) if (typeof b[k] === 'boolean') set[k] = b[k];
+    if (b.order !== undefined) {
+      const n = Number.parseInt(b.order, 10);
+      if (!Number.isFinite(n) || n < 0 || n > 100000) throw new HttpError(400, 'Ordre invalide.');
+      set.order = n;
+    }
+    if (b.notes !== undefined) set.notes = text(b.notes, 3000);
+    const c = await Company.findByIdAndUpdate(req.params.id, { $set: set }, { new: true, runValidators: true });
+    if (!c) throw new HttpError(404, 'Entreprise introuvable.');
+    await audit(req, { action: 'company.flags', targetType: 'company', targetId: c._id, label: c.name, details: set });
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+// Rattache (ou détache) le compte membre qui gère la fiche.
+router.patch(
+  '/:id/owner',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const email = clean(body(req).email, 200).toLowerCase();
+    let owner = null;
+    if (email) {
+      if (!EMAIL_RE.test(email)) throw new HttpError(400, 'E-mail invalide.');
+      owner = await Member.findOne({ email, deletedAt: null });
+      if (!owner) throw new HttpError(404, 'Aucun compte membre avec cet e-mail. Le membre doit d’abord s’inscrire.');
+      if (await Company.exists({ owner: owner._id, deletedAt: null, _id: T({ $ne: c._id }) })) throw new HttpError(409, 'Ce compte gère déjà une autre entreprise.');
+    }
+    c.owner = owner?._id || null;
+    await c.save();
+    await audit(req, { action: 'company.owner', targetType: 'company', targetId: c._id, label: c.name, details: { owner: email || null } });
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+// ───────── Images ─────────
+
+for (const field of ['logo', 'cover']) {
+  router.post(
+    `/:id/${field}`,
+    EDIT,
+    imageUpload,
+    asyncHandler(async (req, res) => {
+      const c = await findCompany(req.params.id);
+      const f = readFile(req, ['jpg', 'png', 'webp']);
+      c[field] = await uploadImage(f.buffer, `companies/${c._id}/${field}`);
+      await c.save();
+      await audit(req, { action: `company.${field}`, targetType: 'company', targetId: c._id, label: c.name });
+      res.json(await fullView(await findCompany(c._id)));
+    })
+  );
+}
+
+router.post(
+  '/:id/gallery',
+  EDIT,
+  imageUpload,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    if (c.gallery.length >= 30) throw new HttpError(400, 'Galerie limitée à 30 images.');
+    const f = readFile(req, ['jpg', 'png', 'webp']);
+    c.gallery.push({ ...(await uploadImage(f.buffer, `companies/${c._id}/gallery`)), caption: clean(req.body?.caption, 200) });
+    await c.save();
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+router.delete(
+  '/:id/gallery/:gid',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const g = isId(req.params.gid) ? c.gallery.id(req.params.gid) : null;
+    if (!g) throw new HttpError(404, 'Image introuvable.');
+    g.deleteOne();
+    await c.save();
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+// ───────── Pièces justificatives ─────────
+
+router.post(
+  '/:id/documents',
+  EDIT,
+  documentUpload,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const kind = DOC_KINDS.includes(req.body?.kind) ? req.body.kind : null;
+    if (!kind) throw new HttpError(400, 'Type de pièce inconnu.');
+    const f = readFile(req, ['pdf', 'jpg', 'png', 'webp']);
+    const up = await uploadPrivateDocument(f.buffer, f.format, `companies/${c._id}/documents`);
+    c.documents.push({ kind, label: clean(req.body?.label, 160) || DOC_LABELS[kind], fileName: f.name, ...up, status: 'accepted', uploadedBy: 'admin' });
+    await c.save();
+    await audit(req, { action: 'company.document.add', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[kind]}` });
+    res.status(201).json(await fullView(await findCompany(c._id)));
+  })
+);
+
+router.get(
+  '/:id/documents/:docId/url',
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
+    if (!d) throw new HttpError(404, 'Pièce introuvable.');
+    await audit(req, { action: 'company.document.view', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[d.kind]}` });
+    res.json({ url: privateDocumentUrl(d, { download: req.query.download === '1' }), expiresInSeconds: 600 });
+  })
+);
+
+router.patch(
+  '/:id/documents/:docId',
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
+    if (!d) throw new HttpError(404, 'Pièce introuvable.');
+    const b = body(req);
+    if (b.status !== undefined) {
+      if (!['pending', 'accepted', 'rejected'].includes(b.status)) throw new HttpError(400, 'Statut inconnu.');
+      d.status = b.status;
+    }
+    if (b.note !== undefined) d.note = clean(b.note, 500);
+    if (b.kind !== undefined && DOC_KINDS.includes(b.kind)) d.kind = b.kind;
+    if (b.label !== undefined) d.label = clean(b.label, 160);
+    await c.save();
+    await audit(req, { action: 'company.document.review', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[d.kind]} : ${d.status}` });
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+router.delete(
+  '/:id/documents/:docId',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
+    if (!d) throw new HttpError(404, 'Pièce introuvable.');
+    const info = { kind: d.kind, publicId: d.publicId, fileName: d.fileName };
+    d.deleteOne();
+    await c.save();
+    // Le fichier reste sur Cloudinary (aucune suppression définitive) ; sa référence est gardée au journal.
+    await audit(req, { action: 'company.document.remove', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[info.kind]}`, details: info });
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+// ───────── Corbeille ─────────
+
+router.delete(
+  '/:id',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    if (!c.deletedAt) {
+      c.deletedAt = new Date();
+      await c.save();
+      await audit(req, { action: 'company.trash', targetType: 'company', targetId: c._id, label: c.name });
+    }
+    res.json({ ok: true });
+  })
+);
+
+router.post(
+  '/:id/restore',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    c.deletedAt = null;
+    await c.save();
+    await audit(req, { action: 'company.restore', targetType: 'company', targetId: c._id, label: c.name });
+    res.json(await fullView(await findCompany(c._id)));
+  })
+);
+
+export default router;
