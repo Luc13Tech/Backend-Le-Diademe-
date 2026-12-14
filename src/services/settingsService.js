@@ -36,6 +36,7 @@ export function publicSettings(s, { turnstileSiteKey = '', docLabels = {} } = {}
       welcomeMessage: m.welcomeMessage,
     },
     seo: s.seo,
+    pageImages: Object.fromEntries(Object.entries(s.pageImages || {}).map(([k, v]) => [k, v?.url || ''])),
     maintenance: s.maintenance,
     turnstileSiteKey,
   };

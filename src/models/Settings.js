@@ -59,6 +59,11 @@ const schema = new mongoose.Schema(
       welcomeMessage: lang(2000),
     },
     seo: { title: lang(120), description: lang(300), keywords: str(500), ogImage: media() },
+    // Images d'arrière-plan de l'en-tête de chaque page (vides = images par défaut du site).
+    pageImages: {
+      membres: media(), opportunites: media(), actualites: media(), evenements: media(), contact: media(),
+      adhesion: media(), connexion: media(), espace: media(), pages: media(), entreprise: media(),
+    },
     maintenance: { enabled: { type: Boolean, default: false }, message: lang(500) },
     updatedBy: str(200),
   },

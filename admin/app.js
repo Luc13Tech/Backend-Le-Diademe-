@@ -1172,6 +1172,14 @@
       { key: 'seo.title', label: 'Titre pour Google', type: 'lang', full: true, help: '60 caractères environ.' }, { key: 'seo.description', label: 'Description pour Google', type: 'langArea', rows: 3, help: '160 caractères environ.' },
       { key: 'seo.keywords', label: 'Mots-clés (séparés par des virgules)', full: true }, { key: 'seo.ogImage', label: 'Image de partage (réseaux sociaux, 1200 × 630)', type: 'image' },
     ]],
+    ['pageImages', 'Images des pages', [
+      { type: 'section', label: 'Arrière-plan de l’en-tête de chaque page', help: 'Laissez vide pour garder la photo par défaut du site. Format paysage conseillé (au moins 1920 × 800).' },
+      { key: 'pageImages.membres', label: 'Annuaire des membres', type: 'image' }, { key: 'pageImages.opportunites', label: 'Opportunités', type: 'image' },
+      { key: 'pageImages.actualites', label: 'Actualités', type: 'image' }, { key: 'pageImages.evenements', label: 'Événements', type: 'image' },
+      { key: 'pageImages.contact', label: 'Contact', type: 'image' }, { key: 'pageImages.adhesion', label: 'Adhésion (inscription)', type: 'image' },
+      { key: 'pageImages.connexion', label: 'Connexion', type: 'image' }, { key: 'pageImages.espace', label: 'Espace membre', type: 'image' },
+      { key: 'pageImages.pages', label: 'Pages de texte (à propos, charte…)', type: 'image' }, { key: 'pageImages.entreprise', label: 'Fiche entreprise sans couverture', type: 'image' },
+    ]],
     ['maintenance', 'Maintenance', [
       { key: 'maintenance.enabled', label: 'Afficher la page de maintenance sur le site', type: 'checkbox' }, { key: 'maintenance.message', label: 'Message affiché', type: 'langArea', rows: 3 },
     ]],
@@ -1182,7 +1190,7 @@
     const draft = clone(st);
     const tab = SETTINGS_TABS.find((t) => t[0] === q.tab) ? q.tab : 'club';
     const [, , fields] = SETTINGS_TABS.find((t) => t[0] === tab);
-    const groups = ['club', 'consortium', 'founder', 'home', 'contact', 'socials', 'membership', 'seo', 'maintenance'];
+    const groups = ['club', 'consortium', 'founder', 'home', 'contact', 'socials', 'membership', 'seo', 'pageImages', 'maintenance'];
     $content.replaceChildren(
       pageHead('Configuration', 'Paramètres du club', [canEdit() ? btn('Enregistrer', async (b) => {
         const payload = Object.fromEntries(groups.map((g) => [g, draft[g] || {}]));

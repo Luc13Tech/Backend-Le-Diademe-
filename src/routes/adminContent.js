@@ -182,7 +182,7 @@ router.post(
 
 // ───────── Paramètres du club ─────────
 
-const SETTINGS_GROUPS = ['club', 'consortium', 'founder', 'home', 'contact', 'socials', 'membership', 'seo', 'maintenance'];
+const SETTINGS_GROUPS = ['club', 'consortium', 'founder', 'home', 'contact', 'socials', 'membership', 'seo', 'pageImages', 'maintenance'];
 
 router.get(
   '/settings',
