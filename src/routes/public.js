@@ -3,10 +3,10 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { requireTurnstile } from '../middleware/cloudflare.js';
 import { formLimiter, trackLimiter } from '../middleware/rateLimit.js';
-import { Company, DOC_LABELS } from '../models/Company.js';
+import { Company, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS } from '../models/Company.js';
 import { ContactMessage } from '../models/ContactMessage.js';
-import { Banner, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
-import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity } from '../models/Opportunity.js';
+import { Banner, ClubSection, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
+import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
 import { companyView } from '../services/companyService.js';
 import { companySeo, eventJsonLd, homeSeo, newsSeo, pageSeo, siteRobots, sitemapXml } from '../services/seo.js';
@@ -25,7 +25,7 @@ const T = (x) => mongoose.trusted(x);
 const LIVE_COMPANY = { status: 'approved', deletedAt: null };
 const langQ = (req) => (req.query.lang === 'en' ? 'en' : 'fr');
 const SECTOR_FIELDS = 'name icon';
-const CARD_FIELDS = 'name slug acronym logo cover sector city country tagline verified featured consortium approvedAt order';
+const CARD_FIELDS = 'name slug acronym memberType logo cover sector city country tagline verified featured consortium approvedAt order';
 
 const activeNow = () => {
   const now = new Date();
@@ -47,6 +47,8 @@ const oppView = (o, full) => ({
   id: String(o._id),
   type: o.type,
   typeLabel: OPPORTUNITY_LABELS[o.type],
+  stage: o.stage || 'idee',
+  stageLabel: STAGE_LABELS[o.stage || 'idee'],
   title: o.title,
   summary: o.summary,
   translations: o.translations,
@@ -131,6 +133,7 @@ router.get(
     if (city) filter.city = city;
     if (req.query.consortium === '1') filter.consortium = true;
     if (req.query.featured === '1') filter.featured = true;
+    if (MEMBER_TYPES.includes(req.query.type)) filter.memberType = req.query.type;
     const q = clean(req.query.q, 80);
     if (q) {
       const re = new RegExp(escapeRe(q), 'i');
@@ -144,7 +147,7 @@ router.get(
       Company.countDocuments(filter),
       Company.distinct('country', LIVE_COMPANY),
     ]);
-    res.json({ items: items.map((c) => companyView(c, 'card')), total, page, pages: Math.max(1, Math.ceil(total / limit)), countries: countries.filter(Boolean).sort() });
+    res.json({ items: items.map((c) => companyView(c, 'card')), total, page, pages: Math.max(1, Math.ceil(total / limit)), countries: countries.filter(Boolean).sort(), memberTypes: MEMBER_TYPES.map((k) => ({ value: k, label: MEMBER_TYPE_LABELS[k] })) });
   })
 );
 
@@ -177,6 +180,7 @@ router.get(
     const v = await viewer(req);
     const filter = { status: 'published', deletedAt: null };
     if (OPPORTUNITY_TYPES.includes(req.query.type)) filter.type = req.query.type;
+    if (STAGES.includes(req.query.stage)) filter.stage = req.query.stage;
     if (isId(req.query.sector)) filter.sector = req.query.sector;
     const q = clean(req.query.q, 80);
     if (q) {
@@ -195,6 +199,7 @@ router.get(
       page,
       pages: Math.max(1, Math.ceil(total / limit)),
       types: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })),
+      stages: STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] })),
       viewer: { loggedIn: Boolean(v.member), fullAccess: v.full },
     });
   })
@@ -262,6 +267,16 @@ router.get(
   asyncHandler(async (_req, res) => {
     const items = await Faq.find({ active: true, deletedAt: null }).sort({ order: 1 }).lean();
     res.json(items.map((f) => ({ id: String(f._id), question: f.question, answer: f.answer })));
+  })
+);
+
+// Page « Le club » : dossier institutionnel, section par section.
+router.get(
+  '/club',
+  asyncHandler(async (_req, res) => {
+    const items = await ClubSection.find({ active: true, deletedAt: null }).sort({ order: 1, createdAt: 1 }).lean();
+    const pick = ['key', 'layout', 'number', 'kicker', 'title', 'intro', 'body', 'quote', 'itemsTitle', 'items', 'items2Title', 'items2', 'ctaLabel', 'ctaLink'];
+    res.json({ sections: items.map((s) => ({ id: String(s._id), ...Object.fromEntries(pick.map((k) => [k, s[k]])), image: s.image?.url || '' })) });
   })
 );
 

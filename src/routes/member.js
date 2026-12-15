@@ -4,9 +4,9 @@ import { requireTurnstile } from '../middleware/cloudflare.js';
 import { codeLimiter, formLimiter, limiter, uploadLimiter, verifyLimiter } from '../middleware/rateLimit.js';
 import { documentUpload, imageUpload, readFile } from '../middleware/upload.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
-import { Company, DOC_KINDS, DOC_LABELS } from '../models/Company.js';
+import { Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS } from '../models/Company.js';
 import { Member } from '../models/Member.js';
-import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity } from '../models/Opportunity.js';
+import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
 import { CODE_MAX_TRIES, CODE_MINUTES, CODE_RESEND_SECONDS, hashCode, newCode, sameHash } from '../services/codes.js';
 import { parseCompanyInput } from '../services/companyInput.js';
@@ -34,7 +34,7 @@ const MAX_GALLERY = 12;
 const MAX_DOCS = 15;
 const SECTOR_FIELDS = 'name icon';
 // Champs de l'entreprise acceptés dès le formulaire d'inscription.
-const REGISTER_FIELDS = ['acronym', 'sector', 'legalForm', 'country', 'city', 'address', 'phone', 'whatsapp', 'email', 'website', 'tagline', 'description', 'director'];
+const REGISTER_FIELDS = ['acronym', 'memberType', 'sector', 'legalForm', 'country', 'city', 'address', 'phone', 'whatsapp', 'email', 'website', 'tagline', 'description', 'director'];
 
 const profileOf = (m) => ({
   id: String(m._id),
@@ -196,6 +196,7 @@ router.get(
       missing: c && ['draft', 'rejected'].includes(c.status) ? missingForSubmission(c, required) : [],
       requiredDocuments: required.map((k) => ({ kind: k, label: DOC_LABELS[k] })),
       documentKinds: DOC_KINDS.map((k) => ({ kind: k, label: DOC_LABELS[k] })),
+      memberTypes: MEMBER_TYPES.map((k) => ({ value: k, label: MEMBER_TYPE_LABELS[k] })),
       lockedFields: c?.status === 'approved' ? LOCKED_AFTER_APPROVAL : [],
       unreadRequests: unread,
       mailEnabled: mailEnabled(),
@@ -408,6 +409,7 @@ function parseOpportunity(raw) {
   const en = b.translations?.en && typeof b.translations.en === 'object' ? b.translations.en : {};
   const d = {
     type: b.type,
+    stage: STAGES.includes(b.stage) ? b.stage : 'idee',
     title: clean(b.title, 200),
     summary: clean(b.summary, 400),
     description: text(b.description, 8000),
@@ -433,7 +435,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const c = await ownCompany(req.member);
     const items = await Opportunity.find({ company: c._id, deletedAt: null }).sort({ createdAt: -1 }).populate('sector', SECTOR_FIELDS);
-    res.json({ items, types: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })) });
+    res.json({ items, types: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })), stages: STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] })) });
   })
 );
 

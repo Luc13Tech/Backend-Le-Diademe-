@@ -20,6 +20,17 @@ export const DOC_LABELS = {
   autre: 'Autre document',
 };
 export const SIZES = ['1-10', '11-50', '51-200', '201-500', '500+'];
+// Les membres du Diadème (dossier institutionnel, section 08).
+export const MEMBER_TYPES = ['entrepreneur', 'entreprise', 'porteur', 'expert', 'investisseur', 'international', 'honneur'];
+export const MEMBER_TYPE_LABELS = {
+  entrepreneur: 'Entrepreneur',
+  entreprise: 'Entreprise',
+  porteur: 'Porteur de projet',
+  expert: 'Expert',
+  investisseur: 'Investisseur',
+  international: 'Partenaire international',
+  honneur: 'Membre d’honneur',
+};
 
 const documentSchema = new mongoose.Schema(
   {
@@ -46,6 +57,7 @@ const schema = new mongoose.Schema(
     name: str(160, { required: true }),
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 180, match: /^[a-z0-9-]+$/ },
     acronym: str(40),
+    memberType: { type: String, enum: ['', ...MEMBER_TYPES], default: '', index: true },
     logo: media(),
     cover: media(),
     sector: { type: mongoose.Schema.Types.ObjectId, ref: 'Sector', default: null, index: true },

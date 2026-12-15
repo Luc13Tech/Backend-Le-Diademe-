@@ -1,4 +1,4 @@
-import { DOC_LABELS } from '../models/Company.js';
+import { DOC_LABELS, MEMBER_TYPE_LABELS } from '../models/Company.js';
 
 /**
  * Présentation d'une fiche entreprise selon qui la regarde :
@@ -17,6 +17,8 @@ export function companyView(c, level = 'card') {
     name: o.name,
     slug: o.slug,
     acronym: o.acronym || '',
+    memberType: o.memberType || '',
+    memberTypeLabel: MEMBER_TYPE_LABELS[o.memberType] || '',
     logo: o.logo?.url || '',
     cover: o.cover?.url || '',
     sector: sectorOf(o.sector),
@@ -93,7 +95,7 @@ export function missingForSubmission(c, requiredDocs = []) {
 
 /** Champs de la fiche modifiables (par le membre ou l'administration). */
 export const EDITABLE_FIELDS = [
-  'name', 'acronym', 'sector', 'otherSectors', 'legalForm', 'ninea', 'rccm', 'foundedYear', 'size', 'country', 'city',
+  'name', 'acronym', 'memberType', 'sector', 'otherSectors', 'legalForm', 'ninea', 'rccm', 'foundedYear', 'size', 'country', 'city',
   'address', 'phone', 'whatsapp', 'email', 'website', 'socials', 'director', 'tagline', 'description', 'services',
 ];
 // Après validation, l'identité légale ne change plus sans l'administration.

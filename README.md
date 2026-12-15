@@ -134,3 +134,13 @@ src/routes/       site (public + membre), administration (auth, entreprises, mem
 src/services/     e-mails, médias, statistiques, SEO, sessions, codes, journal, démarrage
 src/utils/        validation, CSV, slugs, pays, mots de passe
 ```
+
+## Dossier institutionnel (page « Le club »)
+
+Au démarrage, le serveur intègre une seule fois le dossier institutionnel du club (`src/data/dossier.js`) :
+les 21 sections de la page « Le club », la charte des membres (page « Charte » et paramètre d'adhésion),
+les cinq valeurs de l'accueil, la signature du club et les secteurs prioritaires. Un contenu déjà saisi
+dans l'administration n'est jamais remplacé. Tout reste modifiable dans **Administration → Page « Le club »**.
+Les entreprises ont une **catégorie de membre** (entrepreneur, entreprise, porteur de projet, expert,
+investisseur, partenaire international, membre d'honneur) et chaque opportunité un **niveau** du Comité des
+Opportunités (idée → projet en exécution).

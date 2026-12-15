@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
 import { imageUpload, readFile } from '../middleware/upload.js';
 import { Company } from '../models/Company.js';
-import { Banner, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
+import { Banner, ClubSection, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
 import { Settings } from '../models/Settings.js';
 import { audit } from '../services/audit.js';
 import { uploadImage } from '../services/media.js';
@@ -28,6 +28,7 @@ export const CONTENT_TYPES = {
   pages: { Model: Page, label: 'Page', title: (d) => d.title?.fr || d.key },
   faqs: { Model: Faq, label: 'Question', title: (d) => d.question?.fr },
   values: { Model: Value, label: 'Valeur', title: (d) => d.title?.fr },
+  club: { Model: ClubSection, label: 'Section « Le club »', title: (d) => d.title?.fr || d.key },
 };
 
 const fieldsOf = (Model) => [...new Set(Object.keys(Model.schema.paths).map((p) => p.split('.')[0]))].filter((f) => !SYSTEM.has(f));

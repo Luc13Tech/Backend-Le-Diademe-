@@ -7,11 +7,11 @@ import { turnstileEnabled } from '../middleware/cloudflare.js';
 import { AdminUser } from '../models/AdminUser.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
-import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, SIZES, STATUS_LABELS } from '../models/Company.js';
+import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS, SIZES, STATUS_LABELS } from '../models/Company.js';
 import { ContactMessage } from '../models/ContactMessage.js';
 import { Banner, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
 import { Member } from '../models/Member.js';
-import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity } from '../models/Opportunity.js';
+import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
 import { Settings } from '../models/Settings.js';
 import { audit } from '../services/audit.js';
 import { mailEnabled } from '../services/mailer.js';
@@ -64,6 +64,8 @@ router.get(
       documentKinds: DOC_KINDS.map((k) => ({ value: k, label: DOC_LABELS[k] })),
       sizes: SIZES,
       opportunityTypes: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })),
+      opportunityStages: STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] })),
+      memberTypes: MEMBER_TYPES.map((k) => ({ value: k, label: MEMBER_TYPE_LABELS[k] })),
       sectors: sectors.map((s) => ({ id: String(s._id), name: s.name, icon: s.icon, active: s.active })),
       siteUrl: env.siteUrl,
       services: {

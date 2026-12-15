@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
 import { BR_STATUSES, BusinessRequest } from '../models/BusinessRequest.js';
 import { ContactMessage, MESSAGE_STATUSES } from '../models/ContactMessage.js';
-import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, OPPORTUNITY_TYPES, Opportunity } from '../models/Opportunity.js';
+import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
 import { mailEnabled, sendReply } from '../services/mailer.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -30,6 +30,7 @@ router.get(
     if (OPPORTUNITY_STATUSES.includes(req.query.status)) filter.status = req.query.status;
     if (OPPORTUNITY_TYPES.includes(req.query.type)) filter.type = req.query.type;
     if (isId(req.query.company)) filter.company = req.query.company;
+    if (STAGES.includes(req.query.stage)) filter.stage = req.query.stage;
     const or = searchOr(req.query.q, ['title', 'summary', 'location']);
     if (or) filter.$or = or;
     const page = pageOf(req.query.page);
@@ -38,7 +39,7 @@ router.get(
       Opportunity.countDocuments(filter),
       Opportunity.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
     ]);
-    res.json({ items, total, page, pages: pages(total), byStatus: Object.fromEntries(counts.map((c) => [c._id, c.n])), types: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })) });
+    res.json({ items, total, page, pages: pages(total), byStatus: Object.fromEntries(counts.map((c) => [c._id, c.n])), types: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })), stages: STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] })) });
   })
 );
 
@@ -59,6 +60,7 @@ router.put(
     const en = b.translations?.en || {};
     const d = {
       type: b.type,
+      stage: STAGES.includes(b.stage) ? b.stage : o.stage || 'idee',
       title: clean(b.title, 200),
       summary: clean(b.summary, 400),
       description: text(b.description, 8000),

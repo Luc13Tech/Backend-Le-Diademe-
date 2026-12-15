@@ -128,6 +128,7 @@ export function sitemapXml({ companies, news, pages }) {
   const now = new Date().toISOString();
   const entries = [
     ['/', now, 'daily', '1.0'],
+    ['/le-club', now, 'monthly', '0.9'],
     ['/membres', now, 'daily', '0.9'],
     ['/opportunites', now, 'daily', '0.8'],
     ['/adhesion', now, 'monthly', '0.8'],

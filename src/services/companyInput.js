@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { SIZES } from '../models/Company.js';
+import { MEMBER_TYPES, SIZES } from '../models/Company.js';
 import { Sector } from '../models/content.js';
 import { HttpError } from '../utils/httpError.js';
 import { isPlainObject } from '../utils/safe.js';
@@ -44,6 +44,10 @@ export async function parseCompanyInput(raw, { allowed = EDITABLE_FIELDS } = {})
     const y = b.foundedYear === '' || b.foundedYear === null ? null : Number.parseInt(b.foundedYear, 10);
     if (y !== null && (!Number.isFinite(y) || y < 1800 || y > new Date().getFullYear())) issues.push({ path: 'foundedYear', message: 'Année invalide.' });
     else out.foundedYear = y;
+  }
+  if (has('memberType')) {
+    if (b.memberType && !MEMBER_TYPES.includes(b.memberType)) issues.push({ path: 'memberType', message: 'Catégorie de membre inconnue.' });
+    else out.memberType = b.memberType || '';
   }
   if (has('size')) {
     if (b.size && !SIZES.includes(b.size)) issues.push({ path: 'size', message: 'Effectif invalide.' });

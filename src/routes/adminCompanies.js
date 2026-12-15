@@ -4,7 +4,7 @@ import { allow } from '../middleware/auth.js';
 import { documentUpload, imageUpload, readFile } from '../middleware/upload.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
-import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, STATUS_LABELS } from '../models/Company.js';
+import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS, STATUS_LABELS } from '../models/Company.js';
 import { Member } from '../models/Member.js';
 import { Opportunity } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
@@ -65,6 +65,7 @@ function buildFilter(q) {
   if (q.flag === 'verified') filter.verified = true;
   if (q.flag === 'consortium') filter.consortium = true;
   if (q.flag === 'noowner') filter.owner = null;
+  if (MEMBER_TYPES.includes(q.type)) filter.memberType = q.type;
   const or = searchOr(q.q, ['name', 'acronym', 'email', 'phone', 'city', 'ninea', 'rccm', 'director.name']);
   if (or) filter.$or = or;
   return filter;
@@ -78,7 +79,7 @@ router.get(
     const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? { order: 1, name: 1 } : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
     const [items, total, counts, countries] = await Promise.all([
       Company.find(filter).sort(sort).skip((page - 1) * PAGE).limit(PAGE)
-        .select('name slug logo status sector city country email phone featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner documents.status')
+        .select('name slug logo memberType status sector city country email phone featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner documents.status')
         .populate('sector', SECTOR_FIELDS).populate('owner', 'name email'),
       Company.countDocuments(filter),
       Company.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
@@ -110,9 +111,9 @@ router.get(
     sendCsv(
       res,
       'entreprises-diademe',
-      ['Raison sociale', 'Sigle', 'Statut', 'Secteur', 'Pays', 'Ville', 'Adresse', 'Téléphone', 'WhatsApp', 'E-mail', 'Site web', 'Dirigeant', 'Fonction', 'Forme juridique', 'NINEA', 'RCCM', 'Création', 'Effectif', 'Consortium', 'Mise en avant', 'Vérifiée', 'Compte', 'E-mail du compte', 'Téléphone du compte', 'Inscrite le', 'Validée le', 'Vues'],
+      ['Raison sociale', 'Sigle', 'Catégorie', 'Statut', 'Secteur', 'Pays', 'Ville', 'Adresse', 'Téléphone', 'WhatsApp', 'E-mail', 'Site web', 'Dirigeant', 'Fonction', 'Forme juridique', 'NINEA', 'RCCM', 'Création', 'Effectif', 'Consortium', 'Mise en avant', 'Vérifiée', 'Compte', 'E-mail du compte', 'Téléphone du compte', 'Inscrite le', 'Validée le', 'Vues'],
       items.map((c) => [
-        c.name, c.acronym, STATUS_LABELS[c.status], c.sector?.name?.fr || '', c.country, c.city, c.address, c.phone, c.whatsapp, c.email, c.website,
+        c.name, c.acronym, MEMBER_TYPE_LABELS[c.memberType] || '', STATUS_LABELS[c.status], c.sector?.name?.fr || '', c.country, c.city, c.address, c.phone, c.whatsapp, c.email, c.website,
         c.director?.name, c.director?.title, c.legalForm, c.ninea, c.rccm, c.foundedYear || '', c.size, c.consortium ? 'Oui' : 'Non', c.featured ? 'Oui' : 'Non',
         c.verified ? 'Oui' : 'Non', c.owner?.name || '', c.owner?.email || '', c.owner?.phone || '', day(c.createdAt), day(c.approvedAt), c.views || 0,
       ])

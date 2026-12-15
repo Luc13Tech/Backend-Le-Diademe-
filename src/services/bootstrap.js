@@ -1,7 +1,10 @@
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import { AdminUser } from '../models/AdminUser.js';
-import { Page, Sector } from '../models/content.js';
+import { ClubSection, Page, Sector, Value } from '../models/content.js';
+import { Company } from '../models/Company.js';
+import { CHARTER_TEXT, DOSSIER_SECTIONS, DOSSIER_SECTORS, DOSSIER_VALUES } from '../data/dossier.js';
 import { Settings } from '../models/Settings.js';
 import { checkPasswordStrength } from '../utils/password.js';
 
@@ -41,7 +44,8 @@ export async function bootstrapAdmin() {
   }
 }
 
-const SECTORS = [
+// Secteurs proposés au tout premier démarrage d'avant le dossier institutionnel (pour la mise à jour ci-dessous).
+const OLD_SECTORS = [
   ['BTP et construction', 'Construction & public works', 'building'],
   ['Immobilier et promotion', 'Real estate & development', 'home'],
   ['Transport et logistique', 'Transport & logistics', 'truck'],
@@ -83,10 +87,72 @@ export async function bootstrapContent() {
     console.log('[init] Paramètres du club créés (modifiables dans l’administration).');
   }
   if ((await Sector.countDocuments()) === 0) {
-    await Sector.insertMany(SECTORS.map(([fr, en, icon], i) => ({ name: { fr, en }, icon, order: i })));
-    console.log(`[init] ${SECTORS.length} secteurs d’activité créés.`);
+    await Sector.insertMany(DOSSIER_SECTORS.map(([fr, en, icon, d], i) => ({ name: { fr, en }, icon, description: { fr: d, en: '' }, order: i })));
+    console.log(`[init] ${DOSSIER_SECTORS.length} secteurs d’activité créés.`);
   }
   for (const [key, fr, en] of PAGES) {
     if (!(await Page.exists({ key }))) await Page.create({ key, title: { fr, en }, active: false });
   }
+  await applyDossier();
+}
+
+/**
+ * Intègre le dossier institutionnel du club (une seule fois) :
+ * page « Le club », charte des membres, cinq valeurs, signature du club et secteurs prioritaires.
+ * Ne remplace jamais un contenu déjà saisi dans l'administration.
+ */
+const DOSSIER_MIGRATION = 'dossier-institutionnel-v1';
+export async function applyDossier() {
+  const st = await Settings.findById('main').select('appliedMigrations club membership');
+  if (!st || (st.appliedMigrations || []).includes(DOSSIER_MIGRATION)) return;
+  const done = [];
+
+  if ((await ClubSection.countDocuments()) === 0) {
+    await ClubSection.insertMany(DOSSIER_SECTIONS.map((x, i) => ({ ...x, order: i, active: true })));
+    done.push(`${DOSSIER_SECTIONS.length} sections « Le club »`);
+  }
+
+  const charte = await Page.findOne({ key: 'charte' });
+  if (charte && !charte.body?.fr) {
+    charte.body = { fr: CHARTER_TEXT, en: charte.body?.en || '' };
+    charte.active = true;
+    await charte.save();
+    done.push('charte des membres');
+  }
+  const set = {};
+  if (!st.membership?.charter?.fr) set['membership.charter.fr'] = CHARTER_TEXT;
+  const tagline = st.club?.tagline?.fr || '';
+  if (!tagline || tagline === 'Club d’affaires') {
+    set['club.tagline.fr'] = 'Club d’affaires, d’influence et de développement de projets';
+    set['club.tagline.en'] = 'Business, influence and project development club';
+  }
+  if (!st.club?.intro?.fr) {
+    set['club.intro.fr'] = 'Un Club d’Affaires — une plateforme relationnelle destinée à réunir, dans un même écosystème, les acteurs capables de contribuer à la création et au développement de projets à fort potentiel.';
+  }
+
+  if ((await Value.countDocuments({ deletedAt: null })) === 0) {
+    await Value.insertMany(DOSSIER_VALUES.map(([title, text, icon], i) => ({ title: { fr: title, en: '' }, text: { fr: text, en: '' }, icon, order: i, active: true })));
+    done.push('cinq valeurs');
+  }
+
+  // Secteurs : on ne remplace la liste de départ que si elle n'a jamais été modifiée ni utilisée.
+  const sectors = await Sector.find({ deletedAt: null }).select('name').lean();
+  const untouched = sectors.length === OLD_SECTORS.length && sectors.every((x) => OLD_SECTORS.some(([fr]) => fr === x.name?.fr));
+  const used = await Company.exists({ sector: mongoose.trusted({ $ne: null }) });
+  if (untouched && !used) {
+    await Sector.updateMany({ deletedAt: null }, { $set: { deletedAt: new Date(), active: false } });
+    await Sector.insertMany(DOSSIER_SECTORS.map(([fr, en, icon, d], i) => ({ name: { fr, en }, icon, description: { fr: d, en: '' }, order: i })));
+    done.push('secteurs prioritaires');
+  } else {
+    // Liste déjà personnalisée : on complète seulement les secteurs du dossier qui manquent.
+    let order = sectors.length;
+    for (const [fr, en, icon, d] of DOSSIER_SECTORS) {
+      if (!sectors.some((x) => x.name?.fr === fr)) {
+        await Sector.create({ name: { fr, en }, icon, description: { fr: d, en: '' }, order: order++ });
+      }
+    }
+  }
+
+  await Settings.updateOne({ _id: 'main' }, { $set: set, $addToSet: { appliedMigrations: DOSSIER_MIGRATION } });
+  console.log(`[init] Dossier institutionnel intégré${done.length ? ` : ${done.join(', ')}` : ''}.`);
 }

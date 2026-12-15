@@ -77,3 +77,30 @@ export const Value = mongoose.model(
   'Value',
   new mongoose.Schema({ icon: str(40), title: lang(120), text: lang(600), ...orderActive }, baseOptions)
 );
+
+// Sections de la page « Le club » (dossier institutionnel), modifiables une à une.
+export const CLUB_LAYOUTS = ['cover', 'statement', 'text', 'table', 'figure', 'grid', 'mission', 'steps', 'cards', 'equation', 'split', 'timeline', 'columns', 'pillars', 'closing'];
+export const ClubSection = mongoose.model(
+  'ClubSection',
+  new mongoose.Schema(
+    {
+      key: { type: String, trim: true, lowercase: true, maxlength: 60, match: /^[a-z0-9-]*$/, default: '' },
+      layout: { type: String, enum: CLUB_LAYOUTS, default: 'text' },
+      number: str(6),
+      kicker: lang(120),
+      title: lang(200),
+      intro: lang(2000),
+      body: lang(6000),
+      quote: lang(1000),
+      itemsTitle: lang(200),
+      items: lang(6000),
+      items2Title: lang(200),
+      items2: lang(6000),
+      image: media(),
+      ctaLabel: lang(80),
+      ctaLink: { type: String, trim: true, maxlength: 300, default: '', match: /^(\/(?!\/)[a-z0-9\-/?=&#._]*|https:\/\/[^\s]+)?$/i },
+      ...orderActive,
+    },
+    baseOptions
+  )
+);
