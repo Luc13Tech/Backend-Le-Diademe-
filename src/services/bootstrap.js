@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { AdminUser } from '../models/AdminUser.js';
 import { ClubSection, Page, Sector, Value } from '../models/content.js';
 import { Company } from '../models/Company.js';
+import { CHARTER_FULL_EN, CHARTER_FULL_FR } from '../data/charter.js';
 import { CHARTER_TEXT, CHARTER_TEXT_EN, CLUB_INTRO, DOSSIER_SECTIONS, DOSSIER_SECTORS, DOSSIER_VALUES } from '../data/dossier.js';
 import { Settings } from '../models/Settings.js';
 import { checkPasswordStrength } from '../utils/password.js';
@@ -96,6 +97,7 @@ export async function bootstrapContent() {
   await applyDossier();
   await fixFounderName();
   await fillEnglish();
+  await enrichCharter();
 }
 
 /**
@@ -243,4 +245,24 @@ export async function fillEnglish() {
   if (empty(st.founder?.title?.en) && st.founder?.title?.fr === 'Fondateur du club') set['founder.title.en'] = 'Founder of the club';
   await Settings.updateOne({ _id: 'main' }, { $set: set, $addToSet: { appliedMigrations: ENGLISH_MIGRATION } });
   console.log(`[init] Traduction anglaise ajoutée (${n} section(s) « Le club », charte, valeurs, secteurs, pages).`);
+}
+
+/**
+ * Charte des membres complète (10 articles, français et anglais), construite à partir du dossier
+ * institutionnel. Appliquée une seule fois, à la demande du club ; elle reste modifiable ensuite
+ * dans l'administration (Pages › Charte des membres).
+ */
+const CHARTER_MIGRATION = 'charte-complete-v1';
+export async function enrichCharter() {
+  const st = await Settings.findById('main').select('appliedMigrations');
+  if (!st || (st.appliedMigrations || []).includes(CHARTER_MIGRATION)) return;
+  let page = await Page.findOne({ key: 'charte' });
+  if (!page) page = new Page({ key: 'charte', title: { fr: 'Charte des membres', en: 'Members’ charter' }, order: 1 });
+  page.set('body.fr', CHARTER_FULL_FR);
+  page.set('body.en', CHARTER_FULL_EN);
+  if (!page.title?.en) page.set('title.en', 'Members’ charter');
+  page.active = true;
+  await page.save();
+  await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: CHARTER_MIGRATION } });
+  console.log('[init] Charte des membres complète intégrée (français et anglais).');
 }

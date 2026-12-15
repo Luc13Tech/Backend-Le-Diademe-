@@ -1096,8 +1096,8 @@
     },
     pages: {
       title: 'Pages', eyebrow: 'Textes du site', ordered: true, name: (d) => d.title?.fr || d.key,
-      help: 'À propos, charte des membres, mentions légales, confidentialité… Une page masquée n’apparaît pas sur le site.',
-      fields: [{ key: 'title', label: 'Titre', type: 'lang', required: true, full: true }, { key: 'key', label: 'Identifiant (ex. a-propos)', required: true }, { key: 'cover', label: 'Image', type: 'image', folder: 'pages' }, { key: 'body', label: 'Contenu', type: 'langArea', rows: 16 }],
+      help: 'À propos, charte des membres, mentions légales, confidentialité… Une page masquée n’apparaît pas sur le site. Mise en forme du contenu : « ## Titre » commence un article numéroté ; « - Titre | texte » crée une carte avec icône ; « - texte » une liste élégante ; « 1. Titre | texte » une étape numérotée ; « > texte » une citation ; « !! texte » un encadré important ; une ligne vide sépare les blocs.',
+      fields: [{ key: 'title', label: 'Titre', type: 'lang', required: true, full: true }, { key: 'key', label: 'Identifiant (ex. a-propos)', required: true }, { key: 'cover', label: 'Image', type: 'image', folder: 'pages' }, { key: 'body', label: 'Contenu', type: 'langArea', rows: 22 }],
       cols: [['Page', (d) => d.title?.fr], ['Identifiant', (d) => h('span', { class: 'mono' }, d.key)], ['Modifiée', (d) => fmtDate(d.updatedAt)]],
     },
     faqs: {
@@ -1185,8 +1185,8 @@
       { key: 'membership.registrationOpen', label: 'Inscriptions ouvertes', type: 'checkbox' }, { key: 'membership.free', label: 'Adhésion gratuite', type: 'checkbox' },
       { key: 'membership.directoryRequiresLogin', label: 'Annuaire complet réservé aux membres connectés', type: 'checkbox' }, { key: 'membership.moderateOpportunities', label: 'Relire les opportunités avant publication', type: 'checkbox' },
       { key: 'membership.requiredDocuments', label: 'Pièces obligatoires pour soumettre une fiche', type: 'docKinds' },
-      { key: 'membership.welcomeMessage', label: 'Message de bienvenue (espace membre)', type: 'langArea', rows: 4 },
-      { key: 'membership.charter', label: 'Charte des membres', type: 'langArea', rows: 10 },
+      { key: 'membership.welcomeMessage', label: 'Message de bienvenue (espace membre)', help: 'Affiché en haut de l’accueil de l’espace membre.', type: 'langArea', rows: 4 },
+      { type: 'section', label: 'Charte des membres', help: 'La charte affichée sur le site (page « Charte des membres », lien du formulaire d’inscription) se modifie dans le menu Pages › Charte des membres.' },
     ]],
     ['seo', 'Référencement', [
       { key: 'seo.title', label: 'Titre pour Google', type: 'lang', full: true, help: '60 caractères environ.' }, { key: 'seo.description', label: 'Description pour Google', type: 'langArea', rows: 3, help: '160 caractères environ.' },

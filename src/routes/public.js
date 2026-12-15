@@ -32,7 +32,7 @@ const activeNow = () => {
   return {
     active: true,
     deletedAt: null,
-    $and: T([{ $or: [{ startsAt: null }, { startsAt: { $lte: now } }] }, { $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }]),
+    $and: [{ $or: [{ startsAt: null }, { startsAt: T({ $lte: now }) }] }, { $or: [{ endsAt: null }, { endsAt: T({ $gte: now }) }] }],
   };
 };
 
@@ -87,7 +87,7 @@ router.get(
       Banner.find(activeNow()).sort({ order: 1 }).lean(),
       Value.find({ active: true, deletedAt: null }).sort({ order: 1 }).lean(),
       News.find({ active: true, deletedAt: null, publishedAt: T({ $lte: now }) }).sort({ publishedAt: -1 }).limit(3).select('title slug excerpt cover publishedAt').lean(),
-      Event.find({ active: true, deletedAt: null, $or: T([{ startsAt: { $gte: now } }, { endsAt: { $gte: now } }]) }).sort({ startsAt: 1 }).limit(4).lean(),
+      Event.find({ active: true, deletedAt: null, $or: [{ startsAt: T({ $gte: now }) }, { endsAt: T({ $gte: now }) }] }).sort({ startsAt: 1 }).limit(4).lean(),
       Opportunity.find({ status: 'published', deletedAt: null }).sort({ publishedAt: -1 }).limit(6).populate({ path: 'company', select: CARD_FIELDS, match: LIVE_COMPANY }).populate('sector', SECTOR_FIELDS),
     ]);
     const counts = Object.fromEntries(sectorCounts.map((r) => [String(r._id), r.n]));
@@ -247,7 +247,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const now = new Date();
     const past = req.query.past === '1';
-    const filter = { active: true, deletedAt: null, ...(past ? { startsAt: T({ $lt: now }) } : { $or: T([{ startsAt: { $gte: now } }, { endsAt: { $gte: now } }]) }) };
+    const filter = { active: true, deletedAt: null, ...(past ? { startsAt: T({ $lt: now }) } : { $or: [{ startsAt: T({ $gte: now }) }, { endsAt: T({ $gte: now }) }] }) };
     const items = await Event.find(filter).sort({ startsAt: past ? -1 : 1 }).limit(50).lean();
     res.json(items.map((e) => ({ id: String(e._id), title: e.title, description: e.description, startsAt: e.startsAt, endsAt: e.endsAt, place: e.place, cover: e.cover?.url || '', registrationLink: e.registrationLink, membersOnly: e.membersOnly })));
   })
