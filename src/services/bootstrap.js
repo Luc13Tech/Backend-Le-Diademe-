@@ -96,6 +96,11 @@ export async function bootstrapContent() {
   await applyDossier();
   await fixFounderName();
   await fillEnglish();
+  // Puis traduction automatique de tout ce qui n'a pas encore de version anglaise.
+  const { backfillEnglish } = await import('./translate.js');
+  const { Banner, Event, Faq, News } = await import('../models/content.js');
+  const { Opportunity } = await import('../models/Opportunity.js');
+  backfillEnglish([Settings, ClubSection, Page, Sector, Value, Banner, Event, Faq, News, Company, Opportunity]).catch((e) => console.error('[traduction]', e.message));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { queueEnglish } from '../services/translate.js';
 import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
 import { imageUpload, readFile } from '../middleware/upload.js';
@@ -80,6 +81,7 @@ router.post(
       data.order = last ? (last.order ?? 0) + 1 : 0;
     }
     const doc = await Model.create(data);
+    queueEnglish(Model, doc._id);
     await audit(req, { action: `${req.ctType}.create`, targetType: req.ctType, targetId: doc._id, label: `${label} : ${title(doc) || ''}` });
     res.status(201).json(doc);
   })
@@ -120,6 +122,7 @@ router.put(
     const before = doc.toJSON();
     for (const [k, v] of Object.entries(data)) doc.set(k, v);
     await doc.save();
+    queueEnglish(req.ct.Model, doc._id);
     await audit(req, { action: `${req.ctType}.update`, targetType: req.ctType, targetId: doc._id, label: `${req.ct.label} : ${req.ct.title(doc) || ''}`, details: { before } });
     res.json(doc);
   })
@@ -211,6 +214,7 @@ router.put(
     doc.updatedBy = req.admin.email;
     await doc.save();
     invalidateSettings();
+    queueEnglish(Settings, 'main', async () => invalidateSettings());
     await audit(req, { action: 'settings.update', targetType: 'settings', targetId: 'main', label: `Paramètres : ${changed.join(', ')}`, details: { before: Object.fromEntries(changed.map((g) => [g, before[g]])) } });
     res.json(doc);
   })

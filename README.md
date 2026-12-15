@@ -144,3 +144,13 @@ dans l'administration n'est jamais remplacé. Tout reste modifiable dans **Admin
 Les entreprises ont une **catégorie de membre** (entrepreneur, entreprise, porteur de projet, expert,
 investisseur, partenaire international, membre d'honneur) et chaque opportunité un **niveau** du Comité des
 Opportunités (idée → projet en exécution).
+
+## Traduction automatique en anglais
+
+Quand un contenu est enregistré sans version anglaise (actualité, événement, annonce, page, paramètres,
+fiche ou opportunité d'une entreprise), le serveur remplit seul les champs anglais vides, en arrière-plan,
+avec le service gratuit MyMemory (api.mymemory.translated.net). Un texte anglais saisi à la main n'est jamais
+remplacé ; une traduction automatique est refaite si le texte français change. Au démarrage, tout ce qui n'a
+pas encore d'anglais est complété. Variables facultatives : `AUTO_TRANSLATE=false` pour désactiver,
+`TRANSLATE_EMAIL` pour l'adresse de contact transmise au service (par défaut la première de ADMIN_NOTIFY_EMAIL),
+qui relève la limite gratuite à 50 000 caractères par jour.

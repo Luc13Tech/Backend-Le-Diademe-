@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { queueEnglish } from '../services/translate.js';
 import mongoose from 'mongoose';
 import { requireTurnstile } from '../middleware/cloudflare.js';
 import { codeLimiter, formLimiter, limiter, uploadLimiter, verifyLimiter } from '../middleware/rateLimit.js';
@@ -113,6 +114,7 @@ router.post(
       // L'entreprise peut être décrite dès l'inscription (secteur, pays, ville, contacts…) : tout reste modifiable ensuite.
       const extra = await parseCompanyInput(isPlainObject(b.company) ? b.company : {}, { allowed: REGISTER_FIELDS }).catch(() => ({}));
       const company = await Company.create({ country: countryName(req.countryCode), ...extra, owner: member._id, name: d.companyName, slug: await uniqueSlug(Company, d.companyName) });
+      queueEnglish(Company, company._id);
       await audit(req, { action: 'member.register', targetType: 'company', targetId: company._id, label: `${d.name} — ${d.companyName}`, actor: { type: 'member', id: String(member._id), email: d.email } });
       notifyAdmins(`Nouvelle inscription : ${d.companyName}`, [`${d.name}${d.position ? ` (${d.position})` : ''}`, `${d.email}${d.phone ? ` · ${d.phone}` : ''}`, 'La fiche est en brouillon : elle arrivera « en attente » dès que le membre la soumettra.']).catch((e) => console.error('[mail]', e.message));
     }
@@ -269,6 +271,7 @@ router.put(
     for (const [k, v] of Object.entries(data)) c.set(k, v);
     if (data.name && c.status !== 'approved') c.slug = await uniqueSlug(Company, data.name, c._id);
     await c.save();
+    queueEnglish(Company, c._id);
     await audit(req, { action: 'company.update', targetType: 'company', targetId: c._id, label: c.name, details: { fields: Object.keys(data) } });
     const fresh = await ownCompany(req.member);
     res.json(companyView(fresh, 'owner'));
@@ -448,6 +451,7 @@ router.post(
     const s = await getSettings();
     const moderated = s.membership?.moderateOpportunities !== false;
     const o = await Opportunity.create({ ...parseOpportunity(req.body), company: c._id, status: moderated ? 'pending' : 'published', publishedAt: moderated ? null : new Date() });
+    queueEnglish(Opportunity, o._id);
     await audit(req, { action: 'opportunity.create', targetType: 'opportunity', targetId: o._id, label: `${c.name} — ${o.title}` });
     if (moderated) notifyAdmins(`Opportunité à valider : ${o.title}`, [`Publiée par « ${c.name} ».`]).catch((e) => console.error('[mail]', e.message));
     res.status(201).json(o);
@@ -476,6 +480,7 @@ router.put(
       o.publishedAt = null;
     }
     await o.save();
+    queueEnglish(Opportunity, o._id);
     await audit(req, { action: 'opportunity.update', targetType: 'opportunity', targetId: o._id, label: o.title });
     res.json(o);
   })

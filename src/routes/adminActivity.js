@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { queueEnglish } from '../services/translate.js';
 import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
 import { BR_STATUSES, BusinessRequest } from '../models/BusinessRequest.js';
@@ -77,6 +78,7 @@ router.put(
     ]);
     Object.assign(o, d);
     await o.save();
+    queueEnglish(Opportunity, o._id);
     await audit(req, { action: 'opportunity.update', targetType: 'opportunity', targetId: o._id, label: o.title });
     res.json(await findOpp(o._id));
   })

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { queueEnglish } from '../services/translate.js';
 import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
 import { documentUpload, imageUpload, readFile } from '../middleware/upload.js';
@@ -149,6 +150,7 @@ router.post(
       createdByAdmin: true,
       ...(status === 'approved' ? { approvedAt: now, reviewedAt: now, reviewedBy: req.admin.email } : {}),
     });
+    queueEnglish(Company, c._id);
     await audit(req, { action: 'company.create', targetType: 'company', targetId: c._id, label: c.name });
     res.status(201).json(await fullView(await findCompany(c._id)));
   })
@@ -176,6 +178,7 @@ router.put(
       c.slug = slug;
     }
     await c.save();
+    queueEnglish(Company, c._id);
     await audit(req, { action: 'company.update', targetType: 'company', targetId: c._id, label: c.name, details: { fields: Object.keys(data), before: JSON.parse(JSON.stringify(before)) } });
     res.json(await fullView(await findCompany(c._id)));
   })
