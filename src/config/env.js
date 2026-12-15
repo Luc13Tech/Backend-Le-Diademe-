@@ -86,7 +86,9 @@ export function assertEnv(keys) {
     process.exit(1);
   }
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(env.admin.path) && isProd) {
-    console.error('[config] ADMIN_PATH doit contenir 16 à 64 caractères (lettres, chiffres, - ou _) : c’est le lien secret de l’administration.');
+    const p = env.admin.path;
+    const bad = [...new Set(p.replace(/[A-Za-z0-9_-]/g, ''))].map((c) => (c === ' ' ? '(espace)' : JSON.stringify(c))).join(' ');
+    console.error(`[config] ADMIN_PATH doit contenir 16 à 64 caractères (lettres, chiffres, - ou _) : c’est le lien secret de l’administration. Valeur reçue : ${p.length} caractère(s)${bad ? `, caractères refusés : ${bad}` : ''}.`);
     process.exit(1);
   }
   if (env.jwtSecret.length < 32) {
