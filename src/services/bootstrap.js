@@ -4,7 +4,7 @@ import { env } from '../config/env.js';
 import { AdminUser } from '../models/AdminUser.js';
 import { ClubSection, Page, Sector, Value } from '../models/content.js';
 import { Company } from '../models/Company.js';
-import { CHARTER_TEXT, DOSSIER_SECTIONS, DOSSIER_SECTORS, DOSSIER_VALUES } from '../data/dossier.js';
+import { CHARTER_TEXT, CHARTER_TEXT_EN, CLUB_INTRO, DOSSIER_SECTIONS, DOSSIER_SECTORS, DOSSIER_VALUES } from '../data/dossier.js';
 import { Settings } from '../models/Settings.js';
 import { checkPasswordStrength } from '../utils/password.js';
 
@@ -87,7 +87,7 @@ export async function bootstrapContent() {
     console.log('[init] Paramètres du club créés (modifiables dans l’administration).');
   }
   if ((await Sector.countDocuments()) === 0) {
-    await Sector.insertMany(DOSSIER_SECTORS.map(([fr, en, icon, d], i) => ({ name: { fr, en }, icon, description: { fr: d, en: '' }, order: i })));
+    await Sector.insertMany(DOSSIER_SECTORS.map(([fr, en, icon, d, dEn], i) => ({ name: { fr, en }, icon, description: { fr: d, en: dEn }, order: i })));
     console.log(`[init] ${DOSSIER_SECTORS.length} secteurs d’activité créés.`);
   }
   for (const [key, fr, en] of PAGES) {
@@ -95,6 +95,7 @@ export async function bootstrapContent() {
   }
   await applyDossier();
   await fixFounderName();
+  await fillEnglish();
 }
 
 /**
@@ -115,24 +116,26 @@ export async function applyDossier() {
 
   const charte = await Page.findOne({ key: 'charte' });
   if (charte && !charte.body?.fr) {
-    charte.body = { fr: CHARTER_TEXT, en: charte.body?.en || '' };
+    charte.body = { fr: CHARTER_TEXT, en: charte.body?.en || CHARTER_TEXT_EN };
     charte.active = true;
     await charte.save();
     done.push('charte des membres');
   }
   const set = {};
   if (!st.membership?.charter?.fr) set['membership.charter.fr'] = CHARTER_TEXT;
+  if (!st.membership?.charter?.en) set['membership.charter.en'] = CHARTER_TEXT_EN;
   const tagline = st.club?.tagline?.fr || '';
   if (!tagline || tagline === 'Club d’affaires') {
     set['club.tagline.fr'] = 'Club d’affaires, d’influence et de développement de projets';
     set['club.tagline.en'] = 'Business, influence and project development club';
   }
   if (!st.club?.intro?.fr) {
-    set['club.intro.fr'] = 'Un Club d’Affaires — une plateforme relationnelle destinée à réunir, dans un même écosystème, les acteurs capables de contribuer à la création et au développement de projets à fort potentiel.';
+    set['club.intro.fr'] = CLUB_INTRO.fr;
+    set['club.intro.en'] = CLUB_INTRO.en;
   }
 
   if ((await Value.countDocuments({ deletedAt: null })) === 0) {
-    await Value.insertMany(DOSSIER_VALUES.map(([title, text, icon], i) => ({ title: { fr: title, en: '' }, text: { fr: text, en: '' }, icon, order: i, active: true })));
+    await Value.insertMany(DOSSIER_VALUES.map(([title, text, icon, titleEn, textEn], i) => ({ title: { fr: title, en: titleEn }, text: { fr: text, en: textEn }, icon, order: i, active: true })));
     done.push('cinq valeurs');
   }
 
@@ -142,14 +145,14 @@ export async function applyDossier() {
   const used = await Company.exists({ sector: mongoose.trusted({ $ne: null }) });
   if (untouched && !used) {
     await Sector.updateMany({ deletedAt: null }, { $set: { deletedAt: new Date(), active: false } });
-    await Sector.insertMany(DOSSIER_SECTORS.map(([fr, en, icon, d], i) => ({ name: { fr, en }, icon, description: { fr: d, en: '' }, order: i })));
+    await Sector.insertMany(DOSSIER_SECTORS.map(([fr, en, icon, d, dEn], i) => ({ name: { fr, en }, icon, description: { fr: d, en: dEn }, order: i })));
     done.push('secteurs prioritaires');
   } else {
     // Liste déjà personnalisée : on complète seulement les secteurs du dossier qui manquent.
     let order = sectors.length;
-    for (const [fr, en, icon, d] of DOSSIER_SECTORS) {
+    for (const [fr, en, icon, d, dEn] of DOSSIER_SECTORS) {
       if (!sectors.some((x) => x.name?.fr === fr)) {
-        await Sector.create({ name: { fr, en }, icon, description: { fr: d, en: '' }, order: order++ });
+        await Sector.create({ name: { fr, en }, icon, description: { fr: d, en: dEn }, order: order++ });
       }
     }
   }
@@ -185,4 +188,59 @@ export async function fixFounderName() {
   if (!st.founder?.name || st.founder.name === 'NDOYE Assane') set['founder.name'] = 'Pape Assane NDOYE';
   await Settings.updateOne({ _id: 'main' }, { $set: set, $addToSet: { appliedMigrations: FOUNDER_MIGRATION } });
   console.log(`[init] Nom du fondateur corrigé (Pape Assane NDOYE) dans ${n} section(s).`);
+}
+
+/**
+ * Traduction anglaise (une seule fois) : remplit les champs anglais encore vides du contenu déjà en base
+ * (page « Le club », charte, présentation, valeurs, secteurs, pages). Un texte anglais déjà saisi n'est jamais remplacé.
+ */
+const ENGLISH_MIGRATION = 'traduction-anglaise-v1';
+const PAGE_TITLES_EN = { 'a-propos': 'About the club', charte: 'Members’ charter', 'mentions-legales': 'Legal notice', confidentialite: 'Privacy policy' };
+export async function fillEnglish() {
+  const st = await Settings.findById('main').select('appliedMigrations club membership founder home');
+  if (!st || (st.appliedMigrations || []).includes(ENGLISH_MIGRATION)) return;
+  const empty = (v) => !v || !String(v).trim();
+  let n = 0;
+  const FIELDS = ['kicker', 'title', 'intro', 'body', 'quote', 'itemsTitle', 'items', 'items2Title', 'items2', 'ctaLabel'];
+  for (const sec of await ClubSection.find({})) {
+    const src = DOSSIER_SECTIONS.find((x) => x.key === sec.key);
+    if (!src) continue;
+    let changed = false;
+    for (const f of FIELDS) {
+      if (src[f]?.en && empty(sec[f]?.en)) {
+        sec.set(`${f}.en`, src[f].en);
+        changed = true;
+      }
+    }
+    if (changed) {
+      await sec.save();
+      n += 1;
+    }
+  }
+  for (const v of await Value.find({ deletedAt: null })) {
+    const src = DOSSIER_VALUES.find(([fr]) => fr === v.title?.fr);
+    if (!src) continue;
+    if (empty(v.title?.en)) v.set('title.en', src[3]);
+    if (empty(v.text?.en) && v.text?.fr === src[1]) v.set('text.en', src[4]);
+    if (v.isModified()) await v.save();
+  }
+  for (const sec of await Sector.find({ deletedAt: null })) {
+    const src = DOSSIER_SECTORS.find(([fr]) => fr === sec.name?.fr);
+    if (!src) continue;
+    if (empty(sec.name?.en)) sec.set('name.en', src[1]);
+    if (empty(sec.description?.en) && src[4] && (empty(sec.description?.fr) || sec.description.fr === src[3])) sec.set('description.en', src[4]);
+    if (sec.isModified()) await sec.save();
+  }
+  for (const p of await Page.find({})) {
+    if (empty(p.title?.en) && PAGE_TITLES_EN[p.key]) p.set('title.en', PAGE_TITLES_EN[p.key]);
+    if (p.key === 'charte' && empty(p.body?.en) && p.body?.fr === CHARTER_TEXT) p.set('body.en', CHARTER_TEXT_EN);
+    if (p.isModified()) await p.save();
+  }
+  const set = {};
+  if (empty(st.membership?.charter?.en) && st.membership?.charter?.fr === CHARTER_TEXT) set['membership.charter.en'] = CHARTER_TEXT_EN;
+  if (empty(st.club?.intro?.en) && st.club?.intro?.fr === CLUB_INTRO.fr) set['club.intro.en'] = CLUB_INTRO.en;
+  if (empty(st.club?.tagline?.en)) set['club.tagline.en'] = 'Business, influence and project development club';
+  if (empty(st.founder?.title?.en) && st.founder?.title?.fr === 'Fondateur du club') set['founder.title.en'] = 'Founder of the club';
+  await Settings.updateOne({ _id: 'main' }, { $set: set, $addToSet: { appliedMigrations: ENGLISH_MIGRATION } });
+  console.log(`[init] Traduction anglaise ajoutée (${n} section(s) « Le club », charte, valeurs, secteurs, pages).`);
 }
