@@ -94,6 +94,7 @@ export async function bootstrapContent() {
     if (!(await Page.exists({ key }))) await Page.create({ key, title: { fr, en }, active: false });
   }
   await applyDossier();
+  await fixFounderName();
 }
 
 /**
@@ -155,4 +156,33 @@ export async function applyDossier() {
 
   await Settings.updateOne({ _id: 'main' }, { $set: set, $addToSet: { appliedMigrations: DOSSIER_MIGRATION } });
   console.log(`[init] Dossier institutionnel intégré${done.length ? ` : ${done.join(', ')}` : ''}.`);
+}
+
+/** Correction (une seule fois) : le fondateur s'appelle Pape Assane NDOYE. */
+const FOUNDER_MIGRATION = 'fondateur-pape-assane-ndoye-v1';
+export async function fixFounderName() {
+  const st = await Settings.findById('main').select('appliedMigrations founder');
+  if (!st || (st.appliedMigrations || []).includes(FOUNDER_MIGRATION)) return;
+  const FIELDS = ['kicker', 'title', 'intro', 'body', 'quote', 'itemsTitle', 'items', 'items2Title', 'items2'];
+  let n = 0;
+  for (const sec of await ClubSection.find({})) {
+    let changed = false;
+    for (const f of FIELDS) {
+      for (const l of ['fr', 'en']) {
+        const v = sec[f]?.[l];
+        if (typeof v === 'string' && v.includes('NDOYE Assane')) {
+          sec.set(`${f}.${l}`, v.replaceAll('NDOYE Assane', 'Pape Assane NDOYE'));
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      await sec.save();
+      n += 1;
+    }
+  }
+  const set = {};
+  if (!st.founder?.name || st.founder.name === 'NDOYE Assane') set['founder.name'] = 'Pape Assane NDOYE';
+  await Settings.updateOne({ _id: 'main' }, { $set: set, $addToSet: { appliedMigrations: FOUNDER_MIGRATION } });
+  console.log(`[init] Nom du fondateur corrigé (Pape Assane NDOYE) dans ${n} section(s).`);
 }

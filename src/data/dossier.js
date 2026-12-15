@@ -17,7 +17,7 @@ export const DOSSIER_SECTIONS = [
     title: fr('Le Diadème'),
     intro: fr('Club d’affaires, d’influence et de développement de projets'),
     quote: fr('Interconnexion. Structuration d’opportunités. Développement de projets.'),
-    body: fr(lines('Sénégal • Afrique de l’Ouest • International', 'Fondateur — NDOYE Assane')),
+    body: fr(lines('Sénégal • Afrique de l’Ouest • International', 'Fondateur — Pape Assane NDOYE')),
   },
   {
     key: 'symbole',
@@ -336,7 +336,7 @@ export const DOSSIER_SECTIONS = [
     intro: fr('Connecter les talents • Structurer les opportunités • Construire les projets'),
     body: fr('Une communauté de talents. Un réseau de confiance. Une force pour les projets. Un pont vers l’international.'),
     quote: fr('Le Diadème rassemble celles et ceux qui ont les idées, les compétences, les capitaux, les marchés et les relations nécessaires pour construire les projets de demain.'),
-    items: fr(lines('Fondateur — NDOYE Assane', 'Sénégal • Afrique de l’Ouest • International')),
+    items: fr(lines('Fondateur — Pape Assane NDOYE', 'Sénégal • Afrique de l’Ouest • International')),
     ctaLabel: fr('Inscrire mon entreprise'),
     ctaLink: '/adhesion',
   },
