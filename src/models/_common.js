@@ -36,7 +36,9 @@ export const link = () => ({
   trim: true,
   maxlength: 600,
   default: '',
-  validate: { validator: (v) => !v || isSafeLink(v), message: 'Lien non autorisé (https uniquement).' },
+  // Les espaces n'ont rien à faire dans un lien (souvent ajoutés par le clavier du téléphone après « / »).
+  set: (v) => (typeof v === 'string' ? v.replace(/\s+/g, '') : v),
+  validate: { validator: (v) => !v || isSafeLink(v), message: 'Lien non autorisé : saisissez une adresse https://… ou une page du site comme /adhesion.' },
 });
 
 /** Image publique hébergée sur notre compte Cloudinary. */
