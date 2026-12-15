@@ -1,4 +1,5 @@
 import cookieParser from 'cookie-parser';
+import { refreshAfterWrite } from '../services/siteCache.js';
 import express, { Router } from 'express';
 import { adminOriginGuard, requireAdmin } from '../middleware/auth.js';
 import { limiter } from '../middleware/rateLimit.js';
@@ -19,6 +20,7 @@ router.use((_req, res, next) => {
   next();
 });
 router.use('/auth', adminAuth);
+router.use(refreshAfterWrite);
 router.use(limiter(1200, 15, 'Trop de requêtes d’administration. Réessayez dans quelques minutes.'), requireAdmin);
 router.use('/companies', adminCompanies);
 router.use('/members', adminMembers);

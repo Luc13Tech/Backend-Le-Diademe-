@@ -1,4 +1,5 @@
 import cookieParser from 'cookie-parser';
+import { refreshAfterWrite } from '../services/siteCache.js';
 import cors from 'cors';
 import express, { Router } from 'express';
 import { env } from '../config/env.js';
@@ -35,6 +36,6 @@ router.use((req, res, next) => {
 });
 router.use(express.json({ limit: '100kb' }), cookieParser(), sanitizeInput);
 router.use('/public', publicRoutes);
-router.use('/member', memberRoutes);
+router.use('/member', refreshAfterWrite, memberRoutes);
 
 export default router;

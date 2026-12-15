@@ -129,6 +129,7 @@ export function sitemapXml({ companies, news, pages }) {
   const entries = [
     ['/', now, 'daily', '1.0'],
     ['/le-club', now, 'monthly', '0.9'],
+    ['/questions-frequentes', now, 'monthly', '0.6'],
     ['/membres', now, 'daily', '0.9'],
     ['/opportunites', now, 'daily', '0.8'],
     ['/adhesion', now, 'monthly', '0.8'],
