@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { DOC_KINDS } from './Company.js';
-import { baseOptions, lang, link, media, str } from './_common.js';
+import { baseOptions, lang, link, media, str, video, videoLink } from './_common.js';
 
 /**
  * Paramètres du club (un seul document, _id = « main ») : identité, accueil, contacts,
@@ -18,7 +18,19 @@ const schema = new mongoose.Schema(
       favicon: media(),
     },
     consortium: { name: str(120), description: lang(3000), logo: media() },
-    founder: { name: str(120), title: lang(160), message: lang(4000), photo: media() },
+    founder: {
+      name: str(120),
+      title: lang(160),
+      message: lang(4000),
+      photo: media(),
+      // Page « Le fondateur » (ouverte en cliquant sur le mot du fondateur de l'accueil).
+      pageActive: { type: Boolean, default: true },
+      quote: lang(400),
+      bio: lang(15000),
+      cover: media(),
+      video: video(),
+      videoLink: videoLink(),
+    },
     home: {
       heroTitle: lang(200),
       heroSubtitle: lang(600),

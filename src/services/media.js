@@ -57,3 +57,24 @@ export function privateDocumentUrl(doc, { download = false } = {}) {
 }
 
 export const cloudinaryReady = () => Boolean(env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret);
+
+/**
+ * Envoi d'une vidéo directement du navigateur de l'administrateur vers Cloudinary (sans passer par
+ * ce serveur, qui n'a pas la mémoire nécessaire pour des fichiers de cette taille).
+ * Le serveur ne fournit qu'une signature valable une heure, limitée au dossier et aux formats vidéo.
+ */
+export const VIDEO_FORMATS = 'mp4,mov,webm,m4v';
+export const VIDEO_MAX_BYTES = 100 * 1024 * 1024; // limite d'un envoi simple sur l'offre gratuite de Cloudinary
+
+export function videoUploadSignature(folder) {
+  const timestamp = Math.round(Date.now() / 1000);
+  const params = { allowed_formats: VIDEO_FORMATS, folder: `${root()}/${folder}`, timestamp };
+  const signature = cloudinary.utils.api_sign_request(params, env.cloudinary.apiSecret);
+  return {
+    uploadUrl: `https://api.cloudinary.com/v1_1/${env.cloudinary.cloudName}/video/upload`,
+    apiKey: env.cloudinary.apiKey,
+    maxBytes: VIDEO_MAX_BYTES,
+    ...params,
+    signature,
+  };
+}

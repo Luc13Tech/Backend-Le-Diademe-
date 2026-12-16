@@ -6,7 +6,7 @@ import { Company } from '../models/Company.js';
 import { Banner, ClubSection, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
 import { Settings } from '../models/Settings.js';
 import { audit } from '../services/audit.js';
-import { uploadImage } from '../services/media.js';
+import { cloudinaryReady, uploadImage, videoUploadSignature } from '../services/media.js';
 import { getSettings, invalidateSettings } from '../services/settingsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
@@ -178,6 +178,21 @@ router.post(
     const img = await uploadImage(f.buffer, `content/${folder}`);
     await audit(req, { action: 'media.upload', targetType: 'media', label: `${folder} — ${f.name}`, details: { publicId: img.publicId } });
     res.status(201).json(img);
+  })
+);
+
+// Vidéos : signature d'un envoi direct vers Cloudinary (le fichier ne transite pas par ce serveur).
+const VIDEO_FOLDERS = new Set(['founder', 'pages', 'news', 'events']);
+
+router.post(
+  '/media/video-signature',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    if (!cloudinaryReady()) throw new HttpError(503, 'Cloudinary n’est pas configuré.');
+    const folder = VIDEO_FOLDERS.has(req.body?.folder) ? req.body.folder : 'founder';
+    const name = typeof req.body?.name === 'string' ? req.body.name.slice(0, 120) : 'vidéo';
+    await audit(req, { action: 'media.video', targetType: 'media', label: `Envoi de vidéo (${folder}) — ${name}` });
+    res.json(videoUploadSignature(`content/videos/${folder}`));
   })
 );
 

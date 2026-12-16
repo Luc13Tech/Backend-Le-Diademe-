@@ -29,7 +29,9 @@ export function createApp() {
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
           imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com'],
-          connectSrc: ["'self'"],
+          // Envoi direct des vidéos vers Cloudinary (signé par le serveur) et lecture de l'aperçu.
+          connectSrc: ["'self'", 'https://api.cloudinary.com'],
+          mediaSrc: ["'self'", 'blob:', 'https://res.cloudinary.com'],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
           baseUri: ["'none'"],

@@ -282,6 +282,52 @@
             safeUrl(v.url) ? btn('Retirer', () => { on({ url: '', publicId: '', width: 0, height: 0 }); refresh(null); }, 'sm danger', 'x') : null,
             h('span', { class: 'help' }, 'JPG, PNG ou WebP — 5 Mo maximum.'))));
       }
+      case 'video': {
+        const v = val && typeof val === 'object' ? val : {};
+        const preview = h('div', { class: 'preview video' });
+        const bar = h('div', { class: 'progress', hidden: true }, h('i'));
+        const info = h('span', { class: 'help' });
+        const draw = (m) => {
+          preview.replaceChildren(safeUrl(m?.url) ? h('video', { src: safeUrl(m.url), controls: true, preload: 'metadata', playsinline: true }) : 'Aucune vidéo');
+          info.textContent = safeUrl(m?.url) ? `${m.duration ? `${Math.floor(m.duration / 60)} min ${String(Math.round(m.duration % 60)).padStart(2, '0')} s · ` : ''}${m.bytes ? `${(m.bytes / 1048576).toFixed(1)} Mo` : ''}` : 'MP4, MOV ou WebM — 100 Mo maximum. Format paysage 16:9 conseillé.';
+        };
+        draw(v);
+        return lab(h('div', { class: 'media-box' }, preview,
+          ro ? null : h('div', { class: 'stack' },
+            btn('Choisir une vidéo', async (b) => {
+              const file = await pickFile('video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm,.m4v');
+              if (!file) return;
+              await guarded(b, async () => {
+                const sig = await api('/media/video-signature', { method: 'POST', body: { folder: f.folder || 'founder', name: file.name } });
+                if (file.size > sig.maxBytes) throw new Error(`Vidéo trop lourde (${(file.size / 1048576).toFixed(0)} Mo). Maximum : ${Math.round(sig.maxBytes / 1048576)} Mo. Réduisez-la (par exemple en 1080p) puis réessayez.`);
+                bar.hidden = false; bar.firstChild.style.width = '0%';
+                const r = await new Promise((resolve, reject) => {
+                  const form = new FormData();
+                  form.append('file', file);
+                  form.append('api_key', sig.apiKey);
+                  form.append('timestamp', String(sig.timestamp));
+                  form.append('folder', sig.folder);
+                  form.append('allowed_formats', sig.allowed_formats);
+                  form.append('signature', sig.signature);
+                  const x = new XMLHttpRequest();
+                  x.open('POST', sig.uploadUrl);
+                  x.upload.onprogress = (e) => { if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); bar.firstChild.style.width = `${p}%`; info.textContent = `Envoi en cours… ${p} %`; } };
+                  x.onload = () => {
+                    let d = {};
+                    try { d = JSON.parse(x.responseText); } catch { /* réponse illisible */ }
+                    if (x.status >= 200 && x.status < 300 && d.secure_url) resolve(d);
+                    else reject(new Error(d?.error?.message ? `Cloudinary : ${d.error.message}` : `Envoi refusé (${x.status}).`));
+                  };
+                  x.onerror = () => reject(new Error('Connexion interrompue pendant l’envoi de la vidéo.'));
+                  x.send(form);
+                }).finally(() => { bar.hidden = true; });
+                const m = { url: r.secure_url, publicId: r.public_id, duration: Math.round(r.duration || 0), width: r.width || 0, height: r.height || 0, bytes: r.bytes || 0 };
+                on(m); draw(m); toast('Vidéo envoyée. Pensez à enregistrer.');
+              });
+            }, 'sm', 'upload'),
+            safeUrl(v.url) ? btn('Retirer', () => { const m = { url: '', publicId: '', duration: 0, width: 0, height: 0, bytes: 0 }; on(m); draw(m); }, 'sm danger', 'x') : null,
+            bar, info)));
+      }
       case 'images': {
         const list = Array.isArray(val) ? val : [];
         if (!Array.isArray(val)) on(list);
@@ -1172,7 +1218,14 @@
     ]],
     ['consortium', 'Consortium et fondateur', [
       { type: 'section', label: 'Consortium' }, { key: 'consortium.name', label: 'Nom du consortium' }, { key: 'consortium.logo', label: 'Logo du consortium', type: 'image' }, { key: 'consortium.description', label: 'Présentation', type: 'langArea', rows: 5 },
-      { type: 'section', label: 'Fondateur' }, { key: 'founder.name', label: 'Nom' }, { key: 'founder.title', label: 'Titre', type: 'lang', full: true }, { key: 'founder.photo', label: 'Photo', type: 'image' }, { key: 'founder.message', label: 'Mot du fondateur', type: 'langArea', rows: 6 },
+      { type: 'section', label: 'Fondateur' }, { key: 'founder.name', label: 'Nom' }, { key: 'founder.title', label: 'Titre', type: 'lang', full: true }, { key: 'founder.photo', label: 'Photo', type: 'image' }, { key: 'founder.message', label: 'Mot du fondateur', help: 'Affiché sur l’accueil. Un clic dessus ouvre la page « Le fondateur ».', type: 'langArea', rows: 6 },
+      { type: 'section', label: 'Page « Le fondateur »', help: 'Page ouverte en cliquant sur le mot du fondateur de l’accueil (adresse : /le-fondateur).' },
+      { key: 'founder.pageActive', label: 'Afficher la page « Le fondateur »', type: 'checkbox' },
+      { key: 'founder.video', label: 'Vidéo de présentation', type: 'video', folder: 'founder' },
+      { key: 'founder.videoLink', label: 'Ou lien YouTube / Vimeo (si pas de vidéo envoyée)', type: 'url', placeholder: 'https://www.youtube.com/watch?v=…', help: 'La vidéo envoyée ci-dessus est prioritaire.' },
+      { key: 'founder.cover', label: 'Image de bandeau de la page', type: 'image' },
+      { key: 'founder.quote', label: 'Citation mise en avant', type: 'lang', full: true },
+      { key: 'founder.bio', label: 'Biographie et parcours', type: 'langArea', rows: 16, help: 'Mise en forme : « ## Titre » pour une partie ; « - Titre | texte » pour une carte ; « - texte » pour une liste ; « 1. Année | étape » pour une étape du parcours ; « > texte » pour une citation ; une ligne vide sépare les blocs.' },
     ]],
     ['contact', 'Contacts et réseaux', [
       { key: 'contact.phone', label: 'Téléphone', type: 'tel' }, { key: 'contact.whatsapp', label: 'WhatsApp', type: 'tel' }, { key: 'contact.email', label: 'E-mail', type: 'email' }, { key: 'contact.address', label: 'Adresse' },

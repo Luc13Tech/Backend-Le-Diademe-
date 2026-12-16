@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
-import { isOwnCloudinaryUrl, isSafeLink, isSafeString } from '../utils/safe.js';
+import { isOwnCloudinaryUrl, isOwnCloudinaryVideo, isSafeLink, isSafeString, isVideoLink } from '../utils/safe.js';
 
 export const { Schema } = mongoose;
 
@@ -58,6 +58,36 @@ export const mediaSchema = new Schema(
   { _id: false }
 );
 export const media = () => ({ type: mediaSchema, default: () => ({}) });
+
+/** Vidéo publique hébergée sur notre compte Cloudinary. */
+export const videoSchema = new Schema(
+  {
+    url: {
+      type: String,
+      trim: true,
+      maxlength: 600,
+      default: '',
+      validate: { validator: (v) => !v || isOwnCloudinaryVideo(v, env.cloudinary.cloudName), message: 'Vidéo non autorisée.' },
+    },
+    publicId: { type: String, trim: true, maxlength: 300, default: '' },
+    duration: { type: Number, default: 0, min: 0, max: 36000 },
+    width: { type: Number, default: 0 },
+    height: { type: Number, default: 0 },
+    bytes: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+export const video = () => ({ type: videoSchema, default: () => ({}) });
+
+/** Lien YouTube ou Vimeo. */
+export const videoLink = () => ({
+  type: String,
+  trim: true,
+  maxlength: 300,
+  default: '',
+  set: (v) => (typeof v === 'string' ? v.trim() : v),
+  validate: { validator: (v) => !v || isVideoLink(v), message: 'Lien vidéo non autorisé : collez un lien YouTube ou Vimeo (https://…).' },
+});
 
 /** Champs communs des contenus éditoriaux : ordre, visibilité, corbeille. */
 export const orderActive = {

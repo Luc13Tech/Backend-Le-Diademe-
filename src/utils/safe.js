@@ -51,3 +51,21 @@ export function isOwnCloudinaryUrl(url, cloudName) {
     return false;
   }
 }
+
+/** Vidéo hébergée sur notre compte Cloudinary (envoi direct depuis l'administration). */
+export function isOwnCloudinaryVideo(url, cloudName) {
+  return url === '' || (isOwnCloudinaryUrl(url, cloudName) && url.includes('/video/upload/'));
+}
+
+/** Lien de vidéo externe autorisé : YouTube ou Vimeo uniquement (lecture intégrée sur le site). */
+export function isVideoLink(url) {
+  if (typeof url !== 'string' || url.length > 300) return false;
+  if (url === '') return true;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password) return false;
+    return ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'youtu.be', 'vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
