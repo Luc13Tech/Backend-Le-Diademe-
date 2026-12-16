@@ -28,7 +28,7 @@ export async function parseCompanyInput(raw, { allowed = EDITABLE_FIELDS } = {})
   }
   if (has('website')) {
     const w = link(b.website);
-    if (w === null) issues.push({ path: 'website', message: 'Site web invalide.' });
+    if (w === null) issues.push({ path: 'website', message: 'Site web invalide (ex. www.monentreprise.com). Laissez le champ vide si l’entreprise n’a pas de site : il est facultatif.' });
     else out.website = w;
   }
   if (has('socials')) {

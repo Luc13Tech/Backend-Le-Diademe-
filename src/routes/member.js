@@ -20,7 +20,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { countryName } from '../utils/countries.js';
 import { HttpError } from '../utils/httpError.js';
 import { isPlainObject } from '../utils/safe.js';
-import { EMAIL_RE, PHONE_RE, body, check, clean, isId, text } from '../utils/validate.js';
+import { EMAIL_RE, PHONE_RE, body, check, clean, isId, link, text } from '../utils/validate.js';
 import { uniqueSlug } from '../utils/slug.js';
 
 /**
@@ -46,7 +46,8 @@ const profileOf = (m) => ({
   since: m.createdAt,
   lastLoginAt: m.lastLoginAt,
 });
-const isTrap = (b) => typeof b.website === 'string' && b.website.trim() !== '';
+// Champ piège invisible (anti-robots). Nom volontairement neutre : le remplissage automatique des navigateurs ne le touche pas.
+const isTrap = (b) => typeof b.hp_check === 'string' && b.hp_check.trim() !== '';
 const langOf = (v) => (v === 'en' ? 'en' : 'fr');
 
 /** Envoie un code de connexion (sauf si un code vient de partir). */
@@ -111,7 +112,16 @@ router.post(
         member = await Member.findOne({ email: d.email });
       }
       // L'entreprise peut être décrite dès l'inscription (secteur, pays, ville, contacts…) : tout reste modifiable ensuite.
-      const extra = await parseCompanyInput(isPlainObject(b.company) ? b.company : {}, { allowed: REGISTER_FIELDS }).catch(() => ({}));
+      // Un champ facultatif mal saisi (ex. site web) ne doit ni bloquer l'inscription ni faire perdre les autres informations.
+      const input = isPlainObject(b.company) ? { ...b.company } : {};
+      if (link(input.website) === null) delete input.website;
+      const extra = await parseCompanyInput(input, { allowed: REGISTER_FIELDS }).catch(async () => {
+        const kept = {};
+        for (const k of REGISTER_FIELDS) {
+          if (Object.prototype.hasOwnProperty.call(input, k)) Object.assign(kept, await parseCompanyInput({ [k]: input[k] }, { allowed: [k] }).catch(() => ({})));
+        }
+        return kept;
+      });
       const company = await Company.create({ country: countryName(req.countryCode), ...extra, owner: member._id, name: d.companyName, slug: await uniqueSlug(Company, d.companyName) });
       await audit(req, { action: 'member.register', targetType: 'company', targetId: company._id, label: `${d.name} — ${d.companyName}`, actor: { type: 'member', id: String(member._id), email: d.email } });
       notifyAdmins(`Nouvelle inscription : ${d.companyName}`, [`${d.name}${d.position ? ` (${d.position})` : ''}`, `${d.email}${d.phone ? ` · ${d.phone}` : ''}`, 'La fiche est en brouillon : elle arrivera « en attente » dès que le membre la soumettra.']).catch((e) => console.error('[mail]', e.message));

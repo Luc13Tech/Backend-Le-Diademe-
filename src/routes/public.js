@@ -310,7 +310,8 @@ router.get(
 router.get('/robots.txt', (_req, res) => res.set('Cache-Control', 'public, max-age=86400').type('text/plain').send(siteRobots()));
 
 // Champ piège : rempli uniquement par les robots.
-const isTrap = (b) => typeof b.website === 'string' && b.website.trim() !== '';
+// Champ piège invisible (anti-robots). Nom volontairement neutre : le remplissage automatique des navigateurs ne le touche pas.
+const isTrap = (b) => typeof b.hp_check === 'string' && b.hp_check.trim() !== '';
 
 // Formulaire de contact du club.
 router.post(

@@ -44,9 +44,12 @@ export const langText = (v, max = 5000, multiline = true) => {
 };
 
 /** Lien https normalisé (ajoute https:// si l'utilisateur l'a oublié). */
+// Réponses signifiant « pas de site » : traitées comme un champ vide.
+const NO_SITE = /^(-+|\.+|\/|n\/?a|na|none|nil|no|non|aucun(e)?|n[ée]ant|pas\s+(de\s+)?(site|encore)|sans(\s+site)?|rien|0)$/i;
+
 export function link(v) {
   let s = clean(v, 600);
-  if (!s) return '';
+  if (!s || NO_SITE.test(s)) return '';
   if (!/^https?:\/\//i.test(s) && !s.startsWith('/')) s = `https://${s}`;
   s = s.replace(/^http:\/\//i, 'https://');
   return isSafeLink(s) ? s : null;
