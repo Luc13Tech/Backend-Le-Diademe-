@@ -165,6 +165,56 @@ router.post(
   })
 );
 
+// Historique des relances : qui, quand, à quelle adresse, et si la fiche a avancé depuis.
+router.get(
+  '/reminders',
+  asyncHandler(async (req, res) => {
+    const page = pageOf(req.query.page);
+    const per = 30;
+    const q = { action: 'company.reminder', targetType: 'company' };
+    const [logs, total, reminded] = await Promise.all([
+      AuditLog.find(q).sort({ at: -1 }).skip((page - 1) * per).limit(per).lean(),
+      AuditLog.countDocuments(q),
+      Company.find({ deletedAt: null, reminderCount: T({ $gt: 0 }) }).select('status').lean(),
+    ]);
+    const ids = [...new Set(logs.map((l) => l.targetId).filter(isId))];
+    const companies = await Company.find({ _id: T({ $in: ids }) }).select('name status submittedAt approvedAt deletedAt lastReminderAt reminderCount logo').lean();
+    const byId = Object.fromEntries(companies.map((c) => [String(c._id), c]));
+    const items = logs.map((l) => {
+      const c = byId[l.targetId];
+      const at = new Date(l.at);
+      let effect = 'none';
+      if (c && c.status === 'approved' && (!c.approvedAt || c.approvedAt >= at)) effect = 'approved';
+      else if (c && c.status === 'pending' && (!c.submittedAt || c.submittedAt >= at)) effect = 'submitted';
+      else if (c && c.status === 'approved') effect = 'approved';
+      return {
+        id: String(l._id),
+        at: l.at,
+        by: l.actorEmail || '',
+        to: l.details?.to || '',
+        name: l.details?.name || '',
+        note: l.details?.note || '',
+        missing: Array.isArray(l.details?.missing) ? l.details.missing : [],
+        bulk: Boolean(l.details?.bulk),
+        company: c ? { id: String(c._id), name: c.name, status: c.status, deleted: Boolean(c.deletedAt), logo: c.logo, reminderCount: c.reminderCount || 0 } : { id: l.targetId, name: l.label.replace(/^Rappel envoyé : /, '').replace(/ \(relance groupée\)$/, ''), status: '', deleted: true },
+        effect,
+      };
+    });
+    res.json({
+      items,
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / per)),
+      summary: {
+        reminders: total,
+        companies: reminded.length,
+        completed: reminded.filter((c) => ['pending', 'approved'].includes(c.status)).length,
+        waiting: reminded.filter((c) => ['draft', 'rejected'].includes(c.status)).length,
+      },
+    });
+  })
+);
+
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
@@ -180,12 +230,20 @@ const REMIND_STATUSES = ['draft', 'rejected'];
 const ONE_REMINDER_EVERY_H = 12; // une même entreprise ne reçoit pas deux rappels en moins de 12 h
 const BULK_EVERY_DAYS = 3; // relance groupée : seulement les fiches non relancées depuis 3 jours
 
-async function remindOne(c, required, note) {
+async function remindOne(req, c, required, note, bulk = false) {
   const owner = c.owner;
   if (!owner?.email || owner.status === 'suspended') return 'noowner';
   const missing = missingForSubmission(c, required);
   await sendCompletionReminder({ to: owner.email, name: owner.name, company: c.name, missing, status: c.status, lang: owner.lang, note });
   await Company.updateOne({ _id: c._id }, { $set: { lastReminderAt: new Date() }, $inc: { reminderCount: 1 } });
+  // Historique des relances (page « Relances » de l'administration).
+  await audit(req, {
+    action: 'company.reminder',
+    targetType: 'company',
+    targetId: c._id,
+    label: `Rappel envoyé : ${c.name}${bulk ? ' (relance groupée)' : ''}`,
+    details: { to: owner.email, name: owner.name, lang: owner.lang || 'fr', note: note || '', missing, status: c.status, bulk },
+  });
   return 'sent';
 }
 
@@ -207,7 +265,7 @@ router.post(
     const out = { sent: 0, skipped: 0, failed: 0 };
     for (const c of list) {
       try {
-        const r = await remindOne(c, required, note);
+        const r = await remindOne(req, c, required, note, true);
         if (r === 'sent') out.sent += 1; else out.skipped += 1;
       } catch (err) {
         out.failed += 1;
@@ -215,7 +273,7 @@ router.post(
       }
     }
     const waiting = await Company.countDocuments({ deletedAt: null, status: T({ $in: REMIND_STATUSES }), owner: T({ $ne: null }), lastReminderAt: T({ $gte: limit }) });
-    await audit(req, { action: 'company.remind', targetType: 'company', label: `Relance groupée : ${out.sent} rappel(s) envoyé(s)`, details: out });
+    await audit(req, { action: 'company.remind.bulk', targetType: 'company', label: `Relance groupée : ${out.sent} rappel(s) envoyé(s)`, details: out });
     res.json({ ...out, recentlyReminded: waiting, everyDays: BULK_EVERY_DAYS });
   })
 );
@@ -234,9 +292,8 @@ router.post(
       throw new HttpError(429, `Un rappel a déjà été envoyé à cette entreprise il y a moins de ${ONE_REMINDER_EVERY_H} heures.`);
     }
     const required = (await getSettings()).membership?.requiredDocuments || [];
-    const r = await remindOne(c, required, text(body(req).note, 1000));
+    const r = await remindOne(req, c, required, text(body(req).note, 1000));
     if (r === 'noowner') throw new HttpError(400, 'Cette entreprise n’a pas de compte membre avec une adresse e-mail.');
-    await audit(req, { action: 'company.remind', targetType: 'company', targetId: c._id, label: `Rappel envoyé : ${c.name}` });
     res.json({ ok: true, sentTo: c.owner.email, lastReminderAt: new Date(), reminderCount: (c.reminderCount || 0) + 1 });
   })
 );

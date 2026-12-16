@@ -577,7 +577,7 @@
     const views = {
       '': () => viewDashboard(q),
       live: () => viewLive(),
-      companies: () => (parts[1] ? viewCompany(parts[1], q) : viewCompanies(q)),
+      companies: () => (parts[1] ? viewCompany(parts[1], q) : q.view === 'reminders' ? viewReminders(q) : viewCompanies(q)),
       members: () => (parts[1] ? viewMember(parts[1]) : viewMembers(q)),
       opportunities: () => viewOpportunities(q),
       requests: () => viewRequests(q),
@@ -758,6 +758,40 @@
   }
   const remindInfo = (c) => (c.lastReminderAt ? h('div', { class: 'small', style: { color: 'var(--muted)', marginTop: '4px' } }, `Relancée ${ago(c.lastReminderAt)}${c.reminderCount > 1 ? ` (${c.reminderCount} fois)` : ''}`) : null);
 
+
+  // ═════════ Historique des relances ═════════
+  async function viewReminders(q) {
+    const r = await api(`/companies/reminders?page=${q.page || 1}`);
+    const sm = r.summary;
+    const effect = (e) => (e === 'approved' ? h('span', { class: 'effect ok' }, icon('check'), 'Validée depuis')
+      : e === 'submitted' ? h('span', { class: 'effect go' }, icon('check'), 'Fiche soumise depuis')
+      : h('span', { class: 'effect wait' }, 'Pas encore complétée'));
+    const rows = r.items.map((x) => h('tr', { class: x.company.deleted ? '' : 'click', onclick: () => { if (!x.company.deleted) go(`#/companies/${x.company.id}`); } },
+      h('td', { class: 'nowrap' }, h('div', null, fmtDate(x.at)), h('div', { class: 'muted small' }, ago(x.at))),
+      h('td', null, h('div', { class: 'name-cell' }, logoImg(x.company.logo?.url, x.company.name), h('div', null, h('div', { class: 't' }, x.company.name), x.company.deleted ? h('div', { class: 'muted small' }, 'Supprimée') : x.company.reminderCount > 1 ? h('div', { class: 'muted small' }, `${x.company.reminderCount} rappels au total`) : null))),
+      h('td', null, h('div', null, x.name || '—'), h('div', { class: 'muted small' }, x.to)),
+      h('td', null, x.missing.length ? h('details', { class: 'miss', onclick: (e) => e.stopPropagation() }, h('summary', null, `${x.missing.length} élément${x.missing.length > 1 ? 's' : ''} manquant${x.missing.length > 1 ? 's' : ''}`), h('ul', null, x.missing.map((m) => h('li', null, m)))) : h('span', { class: 'muted small' }, '—'),
+        x.note ? h('div', { class: 'note-line', title: x.note }, `« ${x.note.length > 90 ? `${x.note.slice(0, 90)}…` : x.note} »`) : null),
+      h('td', null, h('div', { class: 'small' }, x.bulk ? 'Relance groupée' : 'Rappel individuel'), h('div', { class: 'muted small' }, x.by)),
+      h('td', null, x.company.status ? badge(x.company.status) : null, h('div', { style: { marginTop: '6px' } }, effect(x.effect)))));
+    $content.replaceChildren(
+      pageHead('Annuaire du club', 'Relances', [
+        canEdit() ? btn('Relancer les fiches inachevées', () => remindModal(null, () => route()), 'gold', 'mail') : null,
+        h('a', { class: 'btn', href: '#/companies' }, icon('back'), 'Entreprises'),
+      ]),
+      h('div', { class: 'kpis' },
+        h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Rappels envoyés'), h('div', { class: 'value' }, fmtNum(sm.reminders)), h('div', { class: 'sub' }, 'depuis le début')),
+        h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Entreprises relancées'), h('div', { class: 'value' }, fmtNum(sm.companies))),
+        h('div', { class: 'kpi gold' }, h('div', { class: 'label' }, 'Fiches complétées depuis'), h('div', { class: 'value' }, fmtNum(sm.completed)), h('div', { class: 'sub' }, 'soumises ou validées après relance')),
+        h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Encore à compléter'), h('div', { class: 'value' }, fmtNum(sm.waiting)), h('div', { class: 'sub' }, 'brouillons ou refusées relancés'))),
+      h('div', { class: 'card' }, r.items.length
+        ? h('div', null, h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+          h('thead', null, h('tr', null, ['Envoyé le', 'Entreprise', 'Destinataire (e-mail d’inscription)', 'Contenu du rappel', 'Envoi', 'Résultat'].map((t) => h('th', null, t)))),
+          h('tbody', null, rows))),
+          pager(r.page, r.pages, r.total, (p) => setQuery('#/companies', { view: 'reminders', page: p })))
+        : empty('Aucun rappel envoyé pour l’instant. Utilisez « Relancer les fiches inachevées » ou le bouton « Rappel » d’une entreprise.', 'mail')));
+  }
+
   async function viewCompanies(q) {
     const status = q.status || '';
     const params = new URLSearchParams({ ...q, page: q.page || 1 });
@@ -785,8 +819,8 @@
         q.fresh === '1' ? null : btn('Les voir', () => setQuery('#/companies', { fresh: 1 }), 'sm gold'),
         btn('Tout marquer comme vu', async (b) => { if (await guarded(b, () => api('/companies/mark-seen', { method: 'POST', body: {} }))) { toast('Inscriptions marquées comme vues.'); refreshBadges(); setQuery('#/companies', { ...q, fresh: '' }); } }, 'sm')) : null,
       h('div', { class: 'help', style: { margin: '0 0 12px' } }, 'Brouillon : l’entreprise est inscrite mais le membre n’a pas encore soumis sa fiche au club (logo, présentation, pièces…). Elle passe « En attente » dès qu’il la soumet. Vous pouvez aussi la valider directement depuis sa fiche.'),
-      tabs([['fresh', 'Nouvelles', r.fresh || 0], ['', 'Toutes', total], ['pending', 'En attente', r.byStatus.pending || 0], ['approved', 'Validées', r.byStatus.approved || 0], ['draft', 'Brouillons', r.byStatus.draft || 0], ['rejected', 'Refusées', r.byStatus.rejected || 0], ['suspended', 'Suspendues', r.byStatus.suspended || 0], ['trash', 'Corbeille', r.trash]],
-        q.trash === '1' ? 'trash' : q.fresh === '1' ? 'fresh' : status, (k) => (k === 'trash' ? setQuery('#/companies', { trash: 1 }) : k === 'fresh' ? setQuery('#/companies', { fresh: 1 }) : setQuery('#/companies', { status: k }))),
+      tabs([['fresh', 'Nouvelles', r.fresh || 0], ['', 'Toutes', total], ['pending', 'En attente', r.byStatus.pending || 0], ['approved', 'Validées', r.byStatus.approved || 0], ['draft', 'Brouillons', r.byStatus.draft || 0], ['rejected', 'Refusées', r.byStatus.rejected || 0], ['suspended', 'Suspendues', r.byStatus.suspended || 0], ['reminders', 'Relances'], ['trash', 'Corbeille', r.trash]],
+        q.trash === '1' ? 'trash' : q.fresh === '1' ? 'fresh' : status, (k) => (k === 'trash' ? setQuery('#/companies', { trash: 1 }) : k === 'fresh' ? setQuery('#/companies', { fresh: 1 }) : k === 'reminders' ? setQuery('#/companies', { view: 'reminders' }) : setQuery('#/companies', { status: k }))),
       h('div', { class: 'toolbar' },
         searchBox(q.q, (v) => upd({ q: v }), 'Nom, e-mail, téléphone, NINEA…'),
         selectEl([['', 'Tous les secteurs'], ...(S.config.sectors || []).map((x) => [x.id, x.name.fr])], q.sector, (v) => upd({ sector: v })),
@@ -966,7 +1000,7 @@
 
   const ACTIONS = {
     'member.register': 'Inscription', 'member.login': 'Connexion', 'company.update': 'Fiche modifiée', 'company.submit': 'Fiche soumise', 'company.approved': 'Fiche validée', 'company.rejected': 'Fiche refusée',
-    'company.suspended': 'Fiche suspendue', 'company.pending': 'Remise en attente', 'company.draft': 'Remise en brouillon', 'company.create': 'Entreprise créée', 'company.flags': 'Visibilité modifiée', 'company.owner': 'Compte rattaché modifié',
+    'company.suspended': 'Fiche suspendue', 'company.pending': 'Remise en attente', 'company.draft': 'Remise en brouillon', 'company.create': 'Entreprise créée', 'company.reminder': 'E-mail de rappel envoyé', 'company.remind.bulk': 'Relance groupée des fiches inachevées', 'company.flags': 'Visibilité modifiée', 'company.owner': 'Compte rattaché modifié',
     'company.logo': 'Logo changé', 'company.cover': 'Couverture changée', 'company.document.add': 'Pièce ajoutée', 'company.document.remove': 'Pièce retirée', 'company.document.review': 'Pièce examinée', 'company.document.view': 'Pièce consultée',
     'company.trash': 'Mise à la corbeille', 'company.restore': 'Restaurée', 'opportunity.create': 'Opportunité créée', 'opportunity.update': 'Opportunité modifiée', 'opportunity.published': 'Opportunité publiée', 'opportunity.rejected': 'Opportunité refusée',
     'opportunity.closed': 'Opportunité clôturée', 'opportunity.delete': 'Opportunité supprimée', 'opportunity.trash': 'Opportunité à la corbeille', 'request.create': 'Mise en relation', 'contact.create': 'Message de contact', 'message.reply': 'Réponse envoyée',
