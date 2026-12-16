@@ -42,13 +42,14 @@ router.get('/live', asyncHandler(async (_req, res) => res.json(await getLive()))
 router.get(
   '/badges',
   asyncHandler(async (_req, res) => {
-    const [companies, opportunities, messages, documents] = await Promise.all([
+    const [pending, fresh, opportunities, messages, documents] = await Promise.all([
       Company.countDocuments({ deletedAt: null, status: 'pending' }),
+      Company.countDocuments({ deletedAt: null, adminSeenAt: null, owner: T({ $ne: null }), status: T({ $ne: 'pending' }) }),
       Opportunity.countDocuments({ deletedAt: null, status: 'pending' }),
       ContactMessage.countDocuments({ deletedAt: null, status: 'new' }),
       Company.countDocuments({ deletedAt: null, status: 'approved', 'documents.status': 'pending' }),
     ]);
-    res.json({ companies, opportunities, messages, documents });
+    res.json({ companies: pending + fresh, pending, fresh, opportunities, messages, documents });
   })
 );
 

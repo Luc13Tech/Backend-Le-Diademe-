@@ -85,6 +85,8 @@ const schema = new mongoose.Schema(
     status: { type: String, enum: COMPANY_STATUSES, default: 'draft', index: true },
     rejectionReason: str(1000),
     submittedAt: { type: Date, default: null },
+    // Première consultation de la fiche par l'administration (null = nouvelle inscription à découvrir).
+    adminSeenAt: { type: Date, default: null },
     reviewedAt: { type: Date, default: null },
     reviewedBy: str(200),
     approvedAt: { type: Date, default: null },

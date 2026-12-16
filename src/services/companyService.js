@@ -93,6 +93,13 @@ export function missingForSubmission(c, requiredDocs = []) {
   return missing;
 }
 
+/** Taux de remplissage de la fiche (même calcul que dans l'espace membre). */
+export function completionOf(c, requiredDocs = []) {
+  const total = 9 + requiredDocs.length;
+  const missing = missingForSubmission(c, requiredDocs);
+  return { pct: Math.max(5, Math.round(((total - missing.length) / total) * 100)), missing };
+}
+
 /** Champs de la fiche modifiables (par le membre ou l'administration). */
 export const EDITABLE_FIELDS = [
   'name', 'acronym', 'memberType', 'sector', 'otherSectors', 'legalForm', 'ninea', 'rccm', 'foundedYear', 'size', 'country', 'city',

@@ -9,7 +9,7 @@ import { Member } from '../models/Member.js';
 import { Opportunity } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
 import { parseCompanyInput } from '../services/companyInput.js';
-import { EDITABLE_FIELDS, missingForSubmission } from '../services/companyService.js';
+import { EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
 import { mailEnabled, sendCompanyDecision } from '../services/mailer.js';
 import { privateDocumentUrl, uploadImage, uploadPrivateDocument } from '../services/media.js';
 import { getSettings } from '../services/settingsService.js';
@@ -65,6 +65,7 @@ function buildFilter(q) {
   if (q.flag === 'verified') filter.verified = true;
   if (q.flag === 'consortium') filter.consortium = true;
   if (q.flag === 'noowner') filter.owner = null;
+  if (q.fresh === '1') { filter.adminSeenAt = null; filter.owner = T({ $ne: null }); }
   if (MEMBER_TYPES.includes(q.type)) filter.memberType = q.type;
   const or = searchOr(q.q, ['name', 'acronym', 'email', 'phone', 'city', 'ninea', 'rccm', 'director.name']);
   if (or) filter.$or = or;
@@ -79,16 +80,25 @@ router.get(
     const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? { order: 1, name: 1 } : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
     const [items, total, counts, countries] = await Promise.all([
       Company.find(filter).sort(sort).skip((page - 1) * PAGE).limit(PAGE)
-        .select('name slug logo memberType status sector city country email phone featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner documents.status')
-        .populate('sector', SECTOR_FIELDS).populate('owner', 'name email'),
+        .select('name slug logo memberType status sector city country email phone whatsapp description.fr featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner adminSeenAt documents.status documents.kind')
+        .populate('sector', SECTOR_FIELDS).populate('owner', 'name email phone'),
       Company.countDocuments(filter),
       Company.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       Company.distinct('country', { deletedAt: null }),
     ]);
-    const trash = await Company.countDocuments({ deletedAt: T({ $ne: null }) });
+    const [trash, fresh, st] = await Promise.all([
+      Company.countDocuments({ deletedAt: T({ $ne: null }) }),
+      Company.countDocuments({ deletedAt: null, adminSeenAt: null, owner: T({ $ne: null }) }),
+      getSettings(),
+    ]);
+    const required = st.membership?.requiredDocuments || [];
     res.json({
+      fresh,
       items: items.map((c) => {
         const o = c.toJSON();
+        o.isNew = Boolean(o.owner) && !o.adminSeenAt;
+        o.completion = completionOf(c, required).pct;
+        delete o.description;
         o.pendingDocs = (o.documents || []).filter((d) => d.status === 'pending').length;
         o.docsCount = (o.documents || []).length;
         delete o.documents;
@@ -140,6 +150,7 @@ router.post(
     const now = new Date();
     const c = await Company.create({
       ...data,
+      adminSeenAt: new Date(), // créée par l'administration : déjà connue
       slug: await uniqueSlug(Company, data.name),
       owner: owner?._id || null,
       status,
@@ -157,7 +168,19 @@ router.post(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    res.json(await fullView(await findCompany(req.params.id)));
+    const c = await findCompany(req.params.id);
+    const firstView = !c.adminSeenAt;
+    if (firstView) await Company.updateOne({ _id: c._id }, { $set: { adminSeenAt: new Date() } });
+    res.json({ ...(await fullView(c)), firstView });
+  })
+);
+
+// Tout marquer comme vu (nouvelles inscriptions déjà repérées).
+router.post(
+  '/mark-seen',
+  asyncHandler(async (req, res) => {
+    const r = await Company.updateMany({ deletedAt: null, adminSeenAt: null }, { $set: { adminSeenAt: new Date() } });
+    res.json({ ok: true, count: r.modifiedCount || 0 });
   })
 );
 

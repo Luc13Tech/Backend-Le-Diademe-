@@ -5,6 +5,8 @@ import { DayVisitor, StatDay, Visitor } from '../models/activity.js';
 import { AdminUser } from '../models/AdminUser.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
 import { Company } from '../models/Company.js';
+import { completionOf } from './companyService.js';
+import { getSettings } from './settingsService.js';
 import { ContactMessage } from '../models/ContactMessage.js';
 import { Sector } from '../models/content.js';
 import { Member } from '../models/Member.js';
@@ -182,8 +184,9 @@ export async function getDashboard(days = 30) {
     byDay(ContactMessage, live, since),
     Sector.find({ deletedAt: null }).select('name').lean(),
     Company.find({ ...live, status: 'pending' }).sort({ submittedAt: 1 }).limit(8).select('name slug logo city country submittedAt sector').populate('sector', 'name'),
-    Company.find(live).sort({ createdAt: -1 }).limit(6).select('name slug logo status createdAt city country'),
+    Company.find(live).sort({ createdAt: -1 }).limit(8).select('name slug logo status createdAt city country adminSeenAt owner phone whatsapp email sector description.fr documents.kind documents.status').populate('owner', 'name email phone').populate('sector', 'name'),
   ]);
+  const requiredDocs = (await getSettings()).membership?.requiredDocuments || [];
   const sectorName = Object.fromEntries(sectors.map((s) => [String(s._id), s.name?.fr || 'Secteur']));
   const cs = asMap(companiesByStatus);
 
@@ -221,7 +224,15 @@ export async function getDashboard(days = 30) {
       bySector: companiesBySector.map((r) => ({ label: r._id ? sectorName[String(r._id)] || 'Secteur supprimé' : 'Sans secteur', value: r.n })).sort((a, b) => b.value - a.value),
       byCountry: companiesByCountry.map((r) => ({ label: r._id || 'Non précisé', value: r.n })).sort((a, b) => b.value - a.value),
       pendingQueue,
-      latest: latestCompanies,
+      latest: latestCompanies.map((c) => {
+        const o = c.toJSON();
+        o.isNew = Boolean(o.owner) && !o.adminSeenAt;
+        o.completion = completionOf(c, requiredDocs).pct;
+        delete o.description;
+        delete o.documents;
+        return o;
+      }),
+      fresh: await Company.countDocuments({ ...live, adminSeenAt: null, owner: T({ $ne: null }) }),
     },
     members: { total: membersTotal, newInPeriod: membersNew, online: membersOnline, verified: membersVerified, suspended: membersSuspended, series: perDay(membersSeries, keys) },
     opportunities: { byStatus: asMap(oppByStatus), series: perDay(oppSeries, keys) },

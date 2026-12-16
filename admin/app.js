@@ -76,6 +76,9 @@
     save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8',
     refresh: 'M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0 1 14.8-3.4L23 10M1 14l4.7 4.4A9 9 0 0 0 20.5 15',
     crownMini: 'M3 18L5 7l5 5 2-7 2 7 5-5 2 11z',
+    phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
+    whatsapp: 'M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.4zM9 8.5c0 3.2 3.3 6.5 6.5 6.5l1-1.6-2-1-1 .9a5 5 0 0 1-2.3-2.3l.9-1-1-2z',
+    bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0',
   };
   const icon = (name, extra = {}) =>
     s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', ...extra }, s('path', { d: ICONS[name] || '' }));
@@ -159,6 +162,13 @@
     accepted: 'Acceptée', new: 'Nouveau', in_progress: 'En cours', done: 'Traité', read: 'Lue', replied: 'Répondue', archived: 'Archivée', active: 'Actif',
   };
   const badge = (st, txt) => h('span', { class: `badge-s s-${st}` }, txt || STATUS_TXT[st] || st);
+  const newPill = () => h('span', { class: 'new-pill', title: 'Nouvelle inscription, pas encore ouverte par l’administration' }, 'Nouvelle');
+  const fillBar = (pct) => h('div', { class: 'fill', title: `Fiche remplie à ${pct} %` }, h('div', { class: 'fill-bar' }, h('i', { style: { width: `${pct}%` } })), h('span', null, `${pct} %`));
+  const waLink = (phone) => { const d = String(phone || '').replace(/[^\d]/g, ''); return d.length >= 8 ? `https://wa.me/${d}` : ''; };
+  const contactLinks = (email, phone) => h('div', { class: 'contact-links', onclick: (e) => e.stopPropagation() },
+    email ? h('a', { href: `mailto:${email}`, title: `Écrire à ${email}` }, icon('mail'), 'E-mail') : null,
+    phone ? h('a', { href: `tel:${String(phone).replace(/[^\d+]/g, '')}`, title: phone }, icon('phone'), 'Appeler') : null,
+    waLink(phone) ? h('a', { href: waLink(phone), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp'), 'WhatsApp') : null);
   const btn = (label, onclick, cls = '', ic) => h('button', { class: `btn ${cls}`, type: 'button', onclick: (e) => onclick(e.currentTarget) }, ic ? icon(ic) : null, label);
   const spinner = () => h('div', { class: 'spinner' });
   const empty = (text, ic = 'list') => h('div', { class: 'empty-state' }, icon(ic), h('div', null, text));
@@ -625,6 +635,18 @@
         kpi('Opportunités publiées', d.opportunities.byStatus.published || 0, `${d.opportunities.byStatus.pending || 0} à modérer`, '', '#/opportunities'),
         kpi('Mises en relation', d.businessRequests.total, `${fmtNum(d.businessRequests.inPeriod)} sur la période`, '', '#/requests'),
         kpi('Messages non traités', d.messages.byStatus.new || 0, `${d.messages.byStatus.in_progress || 0} en cours`, '', '#/messages?status=new')),
+      card(d.companies.fresh ? `Inscriptions récentes — ${d.companies.fresh} nouvelle${d.companies.fresh > 1 ? 's' : ''}` : 'Inscriptions récentes', d.companies.latest.length
+        ? h('div', { class: 'stack' },
+          h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+            h('thead', null, h('tr', null, ['Entreprise', 'Inscrit par', 'Contact', 'Statut', 'Inscription'].map((t) => h('th', null, t)))),
+            h('tbody', null, d.companies.latest.map((c) => h('tr', { class: `click${c.isNew ? ' row-new' : ''}`, onclick: () => go(`#/companies/${c.id}`) },
+              h('td', null, h('div', { class: 'name-cell' }, logoImg(c.logo?.url, c.name), h('div', null, h('div', { class: 't' }, c.name, c.isNew ? newPill() : null), h('div', { class: 'muted small' }, [sectorName(c.sector), [c.city, c.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '—')))),
+              h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email)) : h('span', { class: 'muted small' }, 'Administration')),
+              h('td', null, contactLinks(c.owner?.email || c.email, c.owner?.phone || c.phone || c.whatsapp)),
+              h('td', null, badge(c.status), ['draft', 'rejected'].includes(c.status) ? fillBar(c.completion) : null),
+              h('td', { class: 'muted small nowrap' }, ago(c.createdAt))))))),
+          h('div', { class: 'row' }, h('a', { class: 'btn sm', href: '#/companies?fresh=1' }, 'Voir les nouvelles inscriptions'), h('a', { class: 'btn sm ghost', href: '#/companies' }, 'Toutes les entreprises')))
+        : h('div', { class: 'muted' }, 'Aucune inscription pour l’instant.')),
       h('div', { class: 'grid g3' },
         h('div', { class: 'span2' }, card('Fréquentation', lineChart([{ name: 'Visiteurs', color: '#c6a052', values: d.series.map((x) => x.visitors) }, { name: 'Pages vues', color: '#0e0f12', values: d.series.map((x) => x.views) }], labels))),
         card('Statut des fiches', donut([
@@ -644,10 +666,7 @@
         card('Navigateurs', hbars(d.browsers)),
         h('div', { class: 'span2' }, card('Pages les plus vues', hbars(d.topPages))),
         card('Heures d’affluence (UTC)', h('div', null, h('div', { class: 'hours' }, d.hours.map((x) => { const max = Math.max(1, ...d.hours.map((y) => y.n)); return h('div', { title: `${x.hour} h : ${x.n} pages`, style: { height: `${(x.n / max) * 100}%` } }); })), h('div', { class: 'hours-labels' }, d.hours.map((x) => h('span', null, x.hour % 3 === 0 ? x.hour : ''))))),
-        h('div', { class: 'span2' }, card('Dernières inscriptions', d.companies.latest.length
-          ? h('ul', { class: 'list-plain' }, d.companies.latest.map((c) => h('li', null, logoImg(c.logo?.url, c.name), h('div', { class: 'grow' }, h('a', { href: `#/companies/${c.id}` }, c.name), h('div', { class: 'muted small' }, [c.city, c.country].filter(Boolean).join(', ') || '—')), badge(c.status), h('span', { class: 'muted small nowrap' }, fmtDate(c.createdAt)))))
-          : h('div', { class: 'muted' }, 'Aucune inscription pour l’instant.'))),
-        card('Langue des visiteurs', hbars(d.langs))),
+        h('div', { class: 'span2' }, card('Langue des visiteurs', hbars(d.langs)))),
       h('p', { class: 'muted small', style: { marginTop: '18px' } }, `Statistiques anonymes (aucune adresse IP enregistrée pour les visiteurs). Comptage depuis le ${d.since ? fmtDate(d.since) : '—'}. Pays fournis par Cloudflare.`));
   }
 
@@ -717,22 +736,26 @@
     const r = await api(`/companies?${params}`);
     const total = Object.values(r.byStatus).reduce((a, n) => a + n, 0);
     const upd = (patch) => setQuery('#/companies', { ...q, page: 1, ...patch });
-    const rows = r.items.map((c) => h('tr', { class: 'click', onclick: () => go(`#/companies/${c.id}`) },
-      h('td', null, h('div', { class: 'name-cell' }, logoImg(c.logo?.url, c.name), h('div', null, h('div', { class: 't' }, c.name),
+    const rows = r.items.map((c) => h('tr', { class: `click${c.isNew ? ' row-new' : ''}`, onclick: () => go(`#/companies/${c.id}`) },
+      h('td', null, h('div', { class: 'name-cell' }, logoImg(c.logo?.url, c.name), h('div', null, h('div', { class: 't' }, c.name, c.isNew ? newPill() : null),
         h('div', { class: 'row', style: { gap: '4px' } }, c.consortium ? h('span', { class: 'flag ink' }, 'Hassaman State') : null, c.featured ? h('span', { class: 'flag' }, 'À la une') : null, c.verified ? h('span', { class: 'flag' }, 'Vérifiée') : null)))),
       h('td', null, sectorName(c.sector) || h('span', { class: 'muted' }, '—')),
       h('td', null, [c.city, c.country].filter(Boolean).join(', ') || h('span', { class: 'muted' }, '—')),
-      h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email)) : h('span', { class: 'muted small' }, 'Sans compte')),
+      h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email), c.owner.phone ? h('div', { class: 'muted small' }, c.owner.phone) : null) : h('span', { class: 'muted small' }, 'Sans compte')),
       h('td', null, c.docsCount ? `${c.docsCount} pièce${c.docsCount > 1 ? 's' : ''}` : h('span', { class: 'muted' }, 'Aucune'), c.pendingDocs ? h('div', { class: 'small', style: { color: 'var(--warn)' } }, `${c.pendingDocs} à vérifier`) : null),
-      h('td', null, badge(c.status)),
-      h('td', { class: 'muted small nowrap' }, c.status === 'pending' ? `Soumise ${ago(c.submittedAt)}` : fmtDate(c.updatedAt))));
+      h('td', null, badge(c.status), ['draft', 'rejected'].includes(c.status) && typeof c.completion === 'number' ? fillBar(c.completion) : null),
+      h('td', { class: 'muted small nowrap' }, c.status === 'pending' ? `Soumise ${ago(c.submittedAt)}` : c.isNew || c.status === 'draft' ? `Inscrite ${ago(c.createdAt)}` : fmtDate(c.updatedAt))));
     $content.replaceChildren(
       pageHead('Annuaire du club', 'Entreprises', [
         h('a', { class: 'btn', href: `api/companies/export.csv?${new URLSearchParams(q)}` }, icon('download'), 'Exporter (Excel)'),
         canEdit() ? btn('Nouvelle entreprise', () => newCompany(), 'gold', 'plus') : null,
       ]),
-      tabs([['', 'Toutes', total], ['pending', 'En attente', r.byStatus.pending || 0], ['approved', 'Validées', r.byStatus.approved || 0], ['draft', 'Brouillons', r.byStatus.draft || 0], ['rejected', 'Refusées', r.byStatus.rejected || 0], ['suspended', 'Suspendues', r.byStatus.suspended || 0], ['trash', 'Corbeille', r.trash]],
-        q.trash === '1' ? 'trash' : status, (k) => (k === 'trash' ? setQuery('#/companies', { trash: 1 }) : setQuery('#/companies', { status: k }))),
+      r.fresh ? h('div', { class: 'fresh-banner' }, icon('bell'), h('div', { class: 'grow' }, h('b', null, `${r.fresh} nouvelle${r.fresh > 1 ? 's' : ''} inscription${r.fresh > 1 ? 's' : ''}`), h('span', null, ' — repérées par la pastille « Nouvelle ». Elles cessent d’être nouvelles dès que vous ouvrez leur fiche.')),
+        q.fresh === '1' ? null : btn('Les voir', () => setQuery('#/companies', { fresh: 1 }), 'sm gold'),
+        btn('Tout marquer comme vu', async (b) => { if (await guarded(b, () => api('/companies/mark-seen', { method: 'POST', body: {} }))) { toast('Inscriptions marquées comme vues.'); refreshBadges(); setQuery('#/companies', { ...q, fresh: '' }); } }, 'sm')) : null,
+      h('div', { class: 'help', style: { margin: '0 0 12px' } }, 'Brouillon : l’entreprise est inscrite mais le membre n’a pas encore soumis sa fiche au club (logo, présentation, pièces…). Elle passe « En attente » dès qu’il la soumet. Vous pouvez aussi la valider directement depuis sa fiche.'),
+      tabs([['fresh', 'Nouvelles', r.fresh || 0], ['', 'Toutes', total], ['pending', 'En attente', r.byStatus.pending || 0], ['approved', 'Validées', r.byStatus.approved || 0], ['draft', 'Brouillons', r.byStatus.draft || 0], ['rejected', 'Refusées', r.byStatus.rejected || 0], ['suspended', 'Suspendues', r.byStatus.suspended || 0], ['trash', 'Corbeille', r.trash]],
+        q.trash === '1' ? 'trash' : q.fresh === '1' ? 'fresh' : status, (k) => (k === 'trash' ? setQuery('#/companies', { trash: 1 }) : k === 'fresh' ? setQuery('#/companies', { fresh: 1 }) : setQuery('#/companies', { status: k }))),
       h('div', { class: 'toolbar' },
         searchBox(q.q, (v) => upd({ q: v }), 'Nom, e-mail, téléphone, NINEA…'),
         selectEl([['', 'Tous les secteurs'], ...(S.config.sectors || []).map((x) => [x.id, x.name.fr])], q.sector, (v) => upd({ sector: v })),
@@ -777,6 +800,7 @@
 
   async function viewCompany(id, q) {
     let c = await api(`/companies/${id}`);
+    if (c.firstView) { toast('Nouvelle inscription : elle est maintenant marquée comme vue.'); refreshBadges(); }
     const tab = q.tab || 'fiche';
     const draw = () => {
       const draft = clone(c);
