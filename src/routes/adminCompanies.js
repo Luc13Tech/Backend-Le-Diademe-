@@ -10,7 +10,7 @@ import { Opportunity } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
 import { parseCompanyInput } from '../services/companyInput.js';
 import { EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
-import { mailEnabled, sendCompanyDecision } from '../services/mailer.js';
+import { mailEnabled, sendCompanyDecision, sendCompletionReminder } from '../services/mailer.js';
 import { privateDocumentUrl, uploadImage, uploadPrivateDocument } from '../services/media.js';
 import { getSettings } from '../services/settingsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -80,7 +80,7 @@ router.get(
     const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? { order: 1, name: 1 } : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
     const [items, total, counts, countries] = await Promise.all([
       Company.find(filter).sort(sort).skip((page - 1) * PAGE).limit(PAGE)
-        .select('name slug logo memberType status sector city country email phone whatsapp description.fr featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner adminSeenAt documents.status documents.kind')
+        .select('name slug logo memberType status sector city country email phone whatsapp description.fr featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner adminSeenAt lastReminderAt reminderCount documents.status documents.kind')
         .populate('sector', SECTOR_FIELDS).populate('owner', 'name email phone'),
       Company.countDocuments(filter),
       Company.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
@@ -172,6 +172,72 @@ router.get(
     const firstView = !c.adminSeenAt;
     if (firstView) await Company.updateOne({ _id: c._id }, { $set: { adminSeenAt: new Date() } });
     res.json({ ...(await fullView(c)), firstView });
+  })
+);
+
+// ───────── Rappels : finir la fiche pour devenir membre ─────────
+const REMIND_STATUSES = ['draft', 'rejected'];
+const ONE_REMINDER_EVERY_H = 12; // une même entreprise ne reçoit pas deux rappels en moins de 12 h
+const BULK_EVERY_DAYS = 3; // relance groupée : seulement les fiches non relancées depuis 3 jours
+
+async function remindOne(c, required, note) {
+  const owner = c.owner;
+  if (!owner?.email || owner.status === 'suspended') return 'noowner';
+  const missing = missingForSubmission(c, required);
+  await sendCompletionReminder({ to: owner.email, name: owner.name, company: c.name, missing, status: c.status, lang: owner.lang, note });
+  await Company.updateOne({ _id: c._id }, { $set: { lastReminderAt: new Date() }, $inc: { reminderCount: 1 } });
+  return 'sent';
+}
+
+// Relance groupée de toutes les fiches inachevées.
+router.post(
+  '/remind-drafts',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    if (!mailEnabled()) throw new HttpError(503, 'Envoi d’e-mails non configuré (Brevo) : impossible d’envoyer les rappels.');
+    const note = text(body(req).note, 1000);
+    const limit = new Date(Date.now() - BULK_EVERY_DAYS * 864e5);
+    const list = await Company.find({
+      deletedAt: null,
+      status: T({ $in: REMIND_STATUSES }),
+      owner: T({ $ne: null }),
+      $or: [{ lastReminderAt: null }, { lastReminderAt: T({ $lt: limit }) }],
+    }).limit(200).populate('owner', 'name email lang status');
+    const required = (await getSettings()).membership?.requiredDocuments || [];
+    const out = { sent: 0, skipped: 0, failed: 0 };
+    for (const c of list) {
+      try {
+        const r = await remindOne(c, required, note);
+        if (r === 'sent') out.sent += 1; else out.skipped += 1;
+      } catch (err) {
+        out.failed += 1;
+        console.error('[mail] rappel', c.name, err.message);
+      }
+    }
+    const waiting = await Company.countDocuments({ deletedAt: null, status: T({ $in: REMIND_STATUSES }), owner: T({ $ne: null }), lastReminderAt: T({ $gte: limit }) });
+    await audit(req, { action: 'company.remind', targetType: 'company', label: `Relance groupée : ${out.sent} rappel(s) envoyé(s)`, details: out });
+    res.json({ ...out, recentlyReminded: waiting, everyDays: BULK_EVERY_DAYS });
+  })
+);
+
+// Rappel à une entreprise.
+router.post(
+  '/:id/remind',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    if (!isId(req.params.id)) throw new HttpError(404, 'Entreprise introuvable.');
+    if (!mailEnabled()) throw new HttpError(503, 'Envoi d’e-mails non configuré (Brevo) : impossible d’envoyer le rappel.');
+    const c = await Company.findOne({ _id: req.params.id, deletedAt: null }).populate('owner', 'name email lang status');
+    if (!c) throw new HttpError(404, 'Entreprise introuvable.');
+    if (!REMIND_STATUSES.includes(c.status)) throw new HttpError(400, 'Le rappel ne concerne que les fiches en brouillon ou refusées.');
+    if (c.lastReminderAt && Date.now() - c.lastReminderAt.getTime() < ONE_REMINDER_EVERY_H * 3600e3) {
+      throw new HttpError(429, `Un rappel a déjà été envoyé à cette entreprise il y a moins de ${ONE_REMINDER_EVERY_H} heures.`);
+    }
+    const required = (await getSettings()).membership?.requiredDocuments || [];
+    const r = await remindOne(c, required, text(body(req).note, 1000));
+    if (r === 'noowner') throw new HttpError(400, 'Cette entreprise n’a pas de compte membre avec une adresse e-mail.');
+    await audit(req, { action: 'company.remind', targetType: 'company', targetId: c._id, label: `Rappel envoyé : ${c.name}` });
+    res.json({ ok: true, sentTo: c.owner.email, lastReminderAt: new Date(), reminderCount: (c.reminderCount || 0) + 1 });
   })
 );
 

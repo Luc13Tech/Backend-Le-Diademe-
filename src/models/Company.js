@@ -87,6 +87,9 @@ const schema = new mongoose.Schema(
     submittedAt: { type: Date, default: null },
     // Première consultation de la fiche par l'administration (null = nouvelle inscription à découvrir).
     adminSeenAt: { type: Date, default: null },
+    // Rappels envoyés par l'administration pour finir la fiche.
+    lastReminderAt: { type: Date, default: null },
+    reminderCount: { type: Number, default: 0, min: 0 },
     reviewedAt: { type: Date, default: null },
     reviewedBy: str(200),
     approvedAt: { type: Date, default: null },

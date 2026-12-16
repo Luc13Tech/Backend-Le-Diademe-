@@ -109,6 +109,41 @@ export async function sendCompanyDecision({ to, name, company, status, reason, l
   return sendMail({ to, name, subject: title, html, text });
 }
 
+/** Traduction des éléments manquants d'une fiche (libellés produits en français par le serveur). */
+const MISSING_EN = {
+  'Raison sociale': 'Company name', 'Secteur d’activité': 'Business sector', Pays: 'Country', Ville: 'City',
+  'Téléphone ou WhatsApp': 'Phone or WhatsApp', 'E-mail de l’entreprise': 'Company e-mail',
+  'Présentation (40 caractères minimum)': 'Company description (at least 40 characters)', Logo: 'Logo',
+};
+const missingEn = (m) => (m.startsWith('Pièce : ') ? `Document: ${m.slice(8)}` : MISSING_EN[m] || m);
+
+/** Rappel : finir de remplir la fiche pour devenir membre du club. */
+export async function sendCompletionReminder({ to, name, company, missing = [], status, lang, note }) {
+  const en = lang === 'en';
+  const list = missing.length ? missing.map((m) => `•  ${en ? missingEn(m) : m}`).join('\n') : '';
+  const title = en ? `Complete the profile of “${company}” to join the club` : `Finalisez la fiche de « ${company} » pour rejoindre le club`;
+  const hello = en ? `Hello${name ? ` ${name}` : ''},` : `Bonjour${name ? ` ${name}` : ''},`;
+  const intro = en
+    ? `Thank you for registering “${company}” on Le Diadème platform. Your company is not yet counted among the club’s members: its profile still has to be completed and submitted to the club for validation.`
+    : `Merci d’avoir inscrit « ${company} » sur la plateforme du club Le Diadème. Votre entreprise n’est pas encore comptée parmi les membres du club : sa fiche doit encore être complétée puis soumise au club pour validation.`;
+  const rejected = status === 'rejected'
+    ? (en ? 'Your profile was sent back for changes: please update it and submit it again.' : 'Votre fiche vous a été renvoyée pour corrections : merci de la mettre à jour puis de la soumettre à nouveau.')
+    : '';
+  const todo = list ? `${en ? 'Still to complete:' : 'Il reste à compléter :'}\n${list}` : '';
+  const steps = en
+    ? 'Sign in to your member area with your e-mail address (a code is sent to you), complete the missing information, then click “Submit my profile to the club”. Membership is free.'
+    : 'Connectez-vous à votre espace membre avec votre adresse e-mail (un code vous est envoyé), complétez les informations manquantes, puis cliquez sur « Soumettre ma fiche au club ». L’adhésion est gratuite.';
+  const paragraphs = [hello, intro, rejected, todo, note ? (en ? `Message from the club:\n${note}` : `Message du club :\n${note}`) : '', steps].filter(Boolean);
+  const { html, text } = await layout({
+    title,
+    paragraphs,
+    button: env.siteUrl ? { url: `${env.siteUrl}/espace-membre`, label: en ? 'Complete my profile' : 'Compléter ma fiche' } : null,
+    footerNote: en ? 'Need help? Simply reply to this e-mail.' : 'Besoin d’aide ? Répondez simplement à cet e-mail.',
+  });
+  const replyTo = env.mail.notify[0] || undefined;
+  return sendMail({ to, name, subject: title, html, text, ...(replyTo ? { replyTo } : {}) });
+}
+
 /** Alerte aux administrateurs : nouvelle fiche soumise, nouveau message… */
 export async function notifyAdmins(subject, lines) {
   if (!mailEnabled() || !env.mail.notify.length) return;

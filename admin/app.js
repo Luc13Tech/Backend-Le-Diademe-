@@ -730,6 +730,34 @@
     otherSectors: (d.otherSectors || []).map((x) => (typeof x === 'object' ? x.id : x)),
   });
 
+
+  // ═════════ Rappels : finir la fiche pour devenir membre ═════════
+  function remindModal(company, onDone) {
+    const note = h('textarea', { class: 'input', rows: 4, maxlength: 1000, placeholder: 'Message personnel ajouté au rappel (facultatif)' });
+    const bulk = !company;
+    const to = company?.owner?.email;
+    modal({
+      title: bulk ? 'Relancer les fiches inachevées' : `Rappel à « ${company.name} »`,
+      body: h('div', { class: 'stack' },
+        h('p', null, bulk
+          ? 'Un e-mail est envoyé à l’adresse utilisée lors de l’inscription de chaque entreprise en brouillon ou refusée. Il explique que l’entreprise n’est pas encore comptée parmi les membres du club et liste ce qu’il reste à compléter.'
+          : `Un e-mail est envoyé à ${to || 'l’adresse d’inscription'} : il explique que l’entreprise n’est pas encore comptée parmi les membres du club et liste ce qu’il reste à compléter.`),
+        bulk ? h('p', { class: 'muted small' }, 'Les entreprises déjà relancées ces 3 derniers jours sont ignorées, pour ne pas les importuner. L’e-mail est rédigé en français ou en anglais selon la langue du membre.') : h('p', { class: 'muted small' }, 'L’e-mail est rédigé en français ou en anglais selon la langue du membre. Un seul rappel toutes les 12 heures par entreprise.'),
+        h('label', { class: 'field' }, h('span', null, 'Message du club (facultatif)'), note)),
+      actions: [{ label: 'Annuler', onclick: () => true }, {
+        label: bulk ? 'Envoyer les rappels' : 'Envoyer le rappel', cls: 'gold', icon: 'mail', onclick: async (b) => {
+          const r = await guarded(b, () => api(bulk ? '/companies/remind-drafts' : `/companies/${company.id}/remind`, { method: 'POST', body: { note: note.value } }));
+          if (!r) return false;
+          if (bulk) toast(r.sent ? `${r.sent} rappel${r.sent > 1 ? 's' : ''} envoyé${r.sent > 1 ? 's' : ''}.${r.failed ? ` ${r.failed} échec(s).` : ''}${r.recentlyReminded ? ` ${r.recentlyReminded} déjà relancée(s) récemment.` : ''}` : `Aucun rappel à envoyer${r.recentlyReminded ? ` : ${r.recentlyReminded} entreprise(s) déjà relancée(s) ces ${r.everyDays} derniers jours` : ''}.`);
+          else toast(`Rappel envoyé à ${r.sentTo}.`);
+          onDone?.(r);
+          return true;
+        },
+      }],
+    });
+  }
+  const remindInfo = (c) => (c.lastReminderAt ? h('div', { class: 'small', style: { color: 'var(--muted)', marginTop: '4px' } }, `Relancée ${ago(c.lastReminderAt)}${c.reminderCount > 1 ? ` (${c.reminderCount} fois)` : ''}`) : null);
+
   async function viewCompanies(q) {
     const status = q.status || '';
     const params = new URLSearchParams({ ...q, page: q.page || 1 });
@@ -743,11 +771,14 @@
       h('td', null, [c.city, c.country].filter(Boolean).join(', ') || h('span', { class: 'muted' }, '—')),
       h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email), c.owner.phone ? h('div', { class: 'muted small' }, c.owner.phone) : null) : h('span', { class: 'muted small' }, 'Sans compte')),
       h('td', null, c.docsCount ? `${c.docsCount} pièce${c.docsCount > 1 ? 's' : ''}` : h('span', { class: 'muted' }, 'Aucune'), c.pendingDocs ? h('div', { class: 'small', style: { color: 'var(--warn)' } }, `${c.pendingDocs} à vérifier`) : null),
-      h('td', null, badge(c.status), ['draft', 'rejected'].includes(c.status) && typeof c.completion === 'number' ? fillBar(c.completion) : null),
+      h('td', null, badge(c.status), ['draft', 'rejected'].includes(c.status) && typeof c.completion === 'number' ? fillBar(c.completion) : null,
+        ['draft', 'rejected'].includes(c.status) ? remindInfo(c) : null,
+        ['draft', 'rejected'].includes(c.status) && c.owner?.email && canEdit() ? h('button', { type: 'button', class: 'btn xs', style: { marginTop: '6px' }, onclick: (e) => { e.stopPropagation(); remindModal(c, () => route()); } }, icon('mail'), 'Rappel') : null),
       h('td', { class: 'muted small nowrap' }, c.status === 'pending' ? `Soumise ${ago(c.submittedAt)}` : c.isNew || c.status === 'draft' ? `Inscrite ${ago(c.createdAt)}` : fmtDate(c.updatedAt))));
     $content.replaceChildren(
       pageHead('Annuaire du club', 'Entreprises', [
         h('a', { class: 'btn', href: `api/companies/export.csv?${new URLSearchParams(q)}` }, icon('download'), 'Exporter (Excel)'),
+        canEdit() && ((r.byStatus.draft || 0) + (r.byStatus.rejected || 0)) ? btn(`Relancer les fiches inachevées (${(r.byStatus.draft || 0) + (r.byStatus.rejected || 0)})`, () => remindModal(null, () => route()), '', 'mail') : null,
         canEdit() ? btn('Nouvelle entreprise', () => newCompany(), 'gold', 'plus') : null,
       ]),
       r.fresh ? h('div', { class: 'fresh-banner' }, icon('bell'), h('div', { class: 'grow' }, h('b', null, `${r.fresh} nouvelle${r.fresh > 1 ? 's' : ''} inscription${r.fresh > 1 ? 's' : ''}`), h('span', null, ' — repérées par la pastille « Nouvelle ». Elles cessent d’être nouvelles dès que vous ouvrez leur fiche.')),
@@ -810,6 +841,10 @@
         if (r) { c = r; toast(`${msg}${r.emailed ? ' — e-mail envoyé au membre.' : ''}`); refreshBadges(); draw(); }
       };
       if (!c.deletedAt) {
+        if (['draft', 'rejected'].includes(c.status) && c.owner?.email && canEdit()) {
+          actions.push(btn('Envoyer un rappel', () => remindModal(c, (r) => { c = { ...c, lastReminderAt: r.lastReminderAt, reminderCount: r.reminderCount }; draw(); }), '', 'mail'));
+          if (c.lastReminderAt) actions.push(remindInfo(c));
+        }
         if (c.status !== 'approved') {
           actions.push(btn('Valider la fiche', async (b) => {
             const pending = (c.documents || []).filter((x) => x.status === 'pending').length;
