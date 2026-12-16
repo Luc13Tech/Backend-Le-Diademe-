@@ -22,6 +22,7 @@ export function companyView(c, level = 'card') {
     logo: o.logo?.url || '',
     cover: o.cover?.url || '',
     sector: sectorOf(o.sector),
+    sectorOther: o.sectorOther || '',
     city: o.city || '',
     country: o.country || '',
     tagline: o.tagline || { fr: '', en: '' },
@@ -81,7 +82,7 @@ export function companyView(c, level = 'card') {
 export function missingForSubmission(c, requiredDocs = []) {
   const missing = [];
   if (!c.name) missing.push('Raison sociale');
-  if (!c.sector) missing.push('Secteur d’activité');
+  if (!c.sector && !c.sectorOther) missing.push('Secteur d’activité');
   if (!c.country) missing.push('Pays');
   if (!c.city) missing.push('Ville');
   if (!c.phone && !c.whatsapp) missing.push('Téléphone ou WhatsApp');
@@ -102,7 +103,7 @@ export function completionOf(c, requiredDocs = []) {
 
 /** Champs de la fiche modifiables (par le membre ou l'administration). */
 export const EDITABLE_FIELDS = [
-  'name', 'acronym', 'memberType', 'sector', 'otherSectors', 'legalForm', 'ninea', 'rccm', 'foundedYear', 'size', 'country', 'city',
+  'name', 'acronym', 'memberType', 'sector', 'otherSectors', 'sectorOther', 'legalForm', 'ninea', 'rccm', 'foundedYear', 'size', 'country', 'city',
   'address', 'phone', 'whatsapp', 'email', 'website', 'socials', 'director', 'tagline', 'description', 'services',
 ];
 // Après validation, l'identité légale ne change plus sans l'administration.

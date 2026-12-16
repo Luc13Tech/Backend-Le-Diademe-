@@ -189,6 +189,8 @@
   const tabs = (items, active, onclick) =>
     h('div', { class: 'tabs' }, items.map(([key, label, count]) => h('button', { class: key === active ? 'active' : '', type: 'button', onclick: () => onclick(key) }, label, count !== undefined ? h('span', { class: 'count' }, fmtNum(count)) : null)));
   const sectorName = (sec) => (sec && typeof sec === 'object' ? sec.name?.fr || '' : (S.config?.sectors || []).find((x) => x.id === sec)?.name?.fr || '');
+  // Secteur affiché dans les listes : secteur principal, sinon le domaine saisi par l'entreprise (« Autre »).
+  const secLabel = (c) => sectorName(c.sector) || (c.sectorOther ? `${c.sectorOther} (autre, à classer)` : '');
 
   // ═════════ Fenêtre modale ═════════
   function modal({ title, body, actions = [], wide = false, onclose }) {
@@ -640,7 +642,7 @@
           h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
             h('thead', null, h('tr', null, ['Entreprise', 'Inscrit par', 'Contact', 'Statut', 'Inscription'].map((t) => h('th', null, t)))),
             h('tbody', null, d.companies.latest.map((c) => h('tr', { class: `click${c.isNew ? ' row-new' : ''}`, onclick: () => go(`#/companies/${c.id}`) },
-              h('td', null, h('div', { class: 'name-cell' }, logoImg(c.logo?.url, c.name), h('div', null, h('div', { class: 't' }, c.name, c.isNew ? newPill() : null), h('div', { class: 'muted small' }, [sectorName(c.sector), [c.city, c.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '—')))),
+              h('td', null, h('div', { class: 'name-cell' }, logoImg(c.logo?.url, c.name), h('div', null, h('div', { class: 't' }, c.name, c.isNew ? newPill() : null), h('div', { class: 'muted small' }, [secLabel(c), [c.city, c.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '—')))),
               h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email)) : h('span', { class: 'muted small' }, 'Administration')),
               h('td', null, contactLinks(c.owner?.email || c.email, c.owner?.phone || c.phone || c.whatsapp)),
               h('td', null, badge(c.status), ['draft', 'rejected'].includes(c.status) ? fillBar(c.completion) : null),
@@ -656,7 +658,7 @@
         h('div', { class: 'span2' }, card('Inscriptions', h('div', null,
           lineChart([{ name: 'Comptes membres', color: '#c6a052', values: d.members.series.map((x) => x.n) }, { name: 'Entreprises créées', color: '#3a5a8c', values: d.companies.series.map((x) => x.n) }, { name: 'Mises en relation', color: '#0e0f12', values: d.businessRequests.series.map((x) => x.n) }], labels, { height: 200 })))),
         card('À valider en priorité', d.companies.pendingQueue.length
-          ? h('ul', { class: 'list-plain' }, d.companies.pendingQueue.map((c) => h('li', null, logoImg(c.logo?.url, c.name), h('div', { class: 'grow' }, h('a', { href: `#/companies/${c.id}` }, c.name), h('div', { class: 'muted small' }, `${sectorName(c.sector)} · soumise ${ago(c.submittedAt)}`)))))
+          ? h('ul', { class: 'list-plain' }, d.companies.pendingQueue.map((c) => h('li', null, logoImg(c.logo?.url, c.name), h('div', { class: 'grow' }, h('a', { href: `#/companies/${c.id}` }, c.name), h('div', { class: 'muted small' }, `${secLabel(c)} · soumise ${ago(c.submittedAt)}`)))))
           : h('div', { class: 'muted' }, 'Aucune fiche en attente.')),
         card('Entreprises par secteur', hbars(d.companies.bySector)),
         card('Entreprises par pays', hbars(d.companies.byCountry)),
@@ -702,6 +704,7 @@
     { key: 'sector', label: 'Secteur principal', type: 'sector' },
     { key: 'legalForm', label: 'Forme juridique', placeholder: 'SARL, SA, SAS, SUARL…' },
     { key: 'otherSectors', label: 'Autres secteurs (5 maximum)', type: 'sectors' },
+    { key: 'sectorOther', label: 'Autre domaine précisé par l’entreprise', full: true, help: 'Saisi par l’entreprise quand son domaine n’était pas dans la liste. Pour le transformer en vrai secteur et y rattacher toutes les entreprises concernées : Contenus › Secteurs › « Domaines proposés ».' },
     { key: 'ninea', label: 'NINEA / identifiant fiscal' },
     { key: 'rccm', label: 'RCCM' },
     { key: 'foundedYear', label: 'Année de création', type: 'number' },
@@ -801,7 +804,7 @@
     const rows = r.items.map((c) => h('tr', { class: `click${c.isNew ? ' row-new' : ''}`, onclick: () => go(`#/companies/${c.id}`) },
       h('td', null, h('div', { class: 'name-cell' }, logoImg(c.logo?.url, c.name), h('div', null, h('div', { class: 't' }, c.name, c.isNew ? newPill() : null),
         h('div', { class: 'row', style: { gap: '4px' } }, c.consortium ? h('span', { class: 'flag ink' }, 'Hassaman State') : null, c.featured ? h('span', { class: 'flag' }, 'À la une') : null, c.verified ? h('span', { class: 'flag' }, 'Vérifiée') : null)))),
-      h('td', null, sectorName(c.sector) || h('span', { class: 'muted' }, '—')),
+      h('td', null, secLabel(c) || h('span', { class: 'muted' }, '—')),
       h('td', null, [c.city, c.country].filter(Boolean).join(', ') || h('span', { class: 'muted' }, '—')),
       h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email), c.owner.phone ? h('div', { class: 'muted small' }, c.owner.phone) : null) : h('span', { class: 'muted small' }, 'Sans compte')),
       h('td', null, c.docsCount ? `${c.docsCount} pièce${c.docsCount > 1 ? 's' : ''}` : h('span', { class: 'muted' }, 'Aucune'), c.pendingDocs ? h('div', { class: 'small', style: { color: 'var(--warn)' } }, `${c.pendingDocs} à vérifier`) : null),
@@ -825,7 +828,7 @@
         searchBox(q.q, (v) => upd({ q: v }), 'Nom, e-mail, téléphone, NINEA…'),
         selectEl([['', 'Tous les secteurs'], ...(S.config.sectors || []).map((x) => [x.id, x.name.fr])], q.sector, (v) => upd({ sector: v })),
         selectEl([['', 'Tous les pays'], ...r.countries.map((x) => [x, x])], q.country, (v) => upd({ country: v })),
-        selectEl([['', 'Tous'], ['consortium', 'Consortium Hassaman State'], ['featured', 'Mises en avant'], ['verified', 'Vérifiées'], ['noowner', 'Sans compte membre']], q.flag, (v) => upd({ flag: v })),
+        selectEl([['', 'Tous'], ['consortium', 'Consortium Hassaman State'], ['featured', 'Mises en avant'], ['verified', 'Vérifiées'], ['noowner', 'Sans compte membre'], ['othersector', 'Domaine « Autre » à classer']], q.flag, (v) => upd({ flag: v })),
         selectEl([['', 'Tri : dernière modification'], ['name', 'Tri : nom'], ['order', 'Tri : ordre d’affichage']], q.sort, (v) => upd({ sort: v }))),
       h('div', { class: 'card' }, r.items.length
         ? h('div', null, h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', null, h('tr', null, ['Entreprise', 'Secteur', 'Ville', 'Compte membre', 'Pièces', 'Statut', 'Date'].map((t) => h('th', null, t)))), h('tbody', null, rows))),
@@ -912,7 +915,7 @@
       const head = h('div', { class: 'card' },
         h('div', { class: 'profile-head' }, logoImg(c.logo?.url, c.name, 'big-logo'),
           h('div', { class: 'grow' }, h('div', { class: 'row' }, h('h1', null, c.name), badge(c.status)),
-            h('div', { class: 'meta' }, [sectorName(c.sector), [c.city, c.country].filter(Boolean).join(', '), c.owner ? `Géré par ${c.owner.name}` : 'Sans compte membre', `${fmtNum(c.views)} vues`].filter(Boolean).join(' · ')),
+            h('div', { class: 'meta' }, [secLabel(c), [c.city, c.country].filter(Boolean).join(', '), c.owner ? `Géré par ${c.owner.name}` : 'Sans compte membre', `${fmtNum(c.views)} vues`].filter(Boolean).join(' · ')),
             h('div', { class: 'row', style: { marginTop: '8px', gap: '6px' } }, c.consortium ? h('span', { class: 'flag' }, 'Consortium Hassaman State') : null, c.featured ? h('span', { class: 'flag' }, 'Mise en avant') : null, c.verified ? h('span', { class: 'flag' }, 'Membre vérifié') : null, c.deletedAt ? h('span', { class: 'flag' }, 'Dans la corbeille') : null))),
         h('div', { class: 'decision-bar' }, h('a', { class: 'btn sm ghost', href: '#/companies' }, icon('back'), 'Liste'), ...actions, h('div', { class: 'grow' }), siteLink,
           canEdit() ? (c.deletedAt
@@ -1246,11 +1249,50 @@
     },
   };
 
+  // Domaines saisis par les entreprises dans « Autre » : rattacher à un secteur existant ou créer le secteur.
+  function sectorProposals(list, sectors) {
+    const adopt = async (b, body) => {
+      const res = await guarded(b, () => api('/companies/sector-proposals/adopt', { method: 'POST', body }));
+      if (!res) return false;
+      toast(`${res.updated} entreprise${res.updated > 1 ? 's' : ''} rattachée${res.updated > 1 ? 's' : ''} à « ${res.sector.name.fr} ».`);
+      await reloadConfig();
+      route();
+      return true;
+    };
+    const create = (p) => {
+      const d = { fr: p.text.charAt(0).toUpperCase() + p.text.slice(1), en: '' };
+      modal({
+        title: 'Créer un nouveau secteur',
+        body: h('div', null,
+          h('p', { class: 'muted' }, `Le secteur sera ajouté à la liste du site, et les ${p.count} entreprise${p.count > 1 ? 's' : ''} qui ont saisi « ${p.text} » y seront rattachées.`),
+          form([{ key: 'fr', label: 'Nom du secteur — français', required: true }, { key: 'en', label: 'Nom du secteur — anglais', required: true, help: 'Affiché quand le visiteur choisit l’anglais.' }], d)),
+        actions: [{ label: 'Annuler', onclick: () => true }, { label: 'Créer et rattacher', cls: 'gold', icon: 'plus', onclick: (b) => adopt(b, { text: p.text, name: d }) }],
+      });
+    };
+    return h('div', { class: 'card proposals' },
+      h('div', { class: 'card-head' }, h('h3', null, icon('bell'), ' Domaines proposés par les entreprises'), h('span', { class: 'count' }, fmtNum(list.length))),
+      h('p', { class: 'help' }, 'Ces entreprises n’ont pas trouvé leur domaine dans la liste et l’ont écrit elles-mêmes. Rattachez chaque domaine à un secteur existant, ou créez-le : il apparaîtra alors dans les filtres de l’annuaire.'),
+      h('ul', { class: 'list-plain prop-list' }, list.map((p) => {
+        let pick = '';
+        return h('li', null,
+          h('div', { class: 'grow' },
+            h('b', null, `« ${p.text} »`), h('span', { class: 'muted small' }, ` — ${p.count} entreprise${p.count > 1 ? 's' : ''}`),
+            h('div', { class: 'muted small' }, p.companies.map((c, i) => [i ? ', ' : '', h('a', { href: `#/companies/${c.id}` }, c.name)]))),
+          canEdit() ? h('div', { class: 'prop-actions' },
+            selectEl([['', 'Secteur existant…'], ...sectors.map((x) => [x.id, x.name?.fr])], '', (v) => { pick = v; }),
+            btn('Rattacher', (b) => (pick ? adopt(b, { text: p.text, sectorId: pick }) : toast('Choisissez d’abord un secteur.', 'err')), 'sm'),
+            btn('Créer ce secteur', () => create(p), 'sm gold', 'plus')) : null);
+      })));
+  }
+
   async function viewContent(type, q) {
     const def = CONTENT[type];
     if (!def) return go('#/');
     const inTrash = q.trash === '1';
-    const r = await api(`/content/${type}${inTrash ? '?trash=1' : ''}`);
+    const [r, props] = await Promise.all([
+      api(`/content/${type}${inTrash ? '?trash=1' : ''}`),
+      type === 'sectors' && !inTrash ? api('/companies/sector-proposals').catch(() => ({ items: [] })) : null,
+    ]);
     const items = r.items;
     const edit = (doc) => {
       const draft = doc ? clone(doc) : { active: true };
@@ -1280,6 +1322,7 @@
     $content.replaceChildren(
       pageHead(def.eyebrow, def.title, [canEdit() && !inTrash ? btn('Ajouter', () => edit(null), 'gold', 'plus') : null]),
       def.help ? h('p', { class: 'muted', style: { marginTop: '-10px' } }, def.help) : null,
+      props?.items?.length ? sectorProposals(props.items, items) : null,
       tabs([['', 'Éléments', inTrash ? undefined : items.length], ['trash', 'Corbeille', r.trash]], inTrash ? 'trash' : '', (k) => setQuery(`#/content/${type}`, k ? { trash: 1 } : {})),
       h('div', { class: 'card' }, items.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
         h('thead', null, h('tr', null, def.cols.map(([t]) => h('th', null, t)), h('th', null, 'Visible'), h('th', { class: 'right' }, 'Actions'))),

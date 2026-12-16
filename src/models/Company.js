@@ -62,6 +62,8 @@ const schema = new mongoose.Schema(
     cover: media(),
     sector: { type: mongoose.Schema.Types.ObjectId, ref: 'Sector', default: null, index: true },
     otherSectors: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Sector' }],
+    // Domaine d'activité saisi librement quand l'entreprise ne le trouve pas dans la liste.
+    sectorOther: str(160),
     legalForm: str(60),
     ninea: str(60),
     rccm: str(80),

@@ -25,7 +25,7 @@ const T = (x) => mongoose.trusted(x);
 const LIVE_COMPANY = { status: 'approved', deletedAt: null };
 const langQ = (req) => (req.query.lang === 'en' ? 'en' : 'fr');
 const SECTOR_FIELDS = 'name icon';
-const CARD_FIELDS = 'name slug acronym memberType logo cover sector city country tagline verified featured consortium approvedAt order';
+const CARD_FIELDS = 'name slug acronym memberType logo cover sector sectorOther city country tagline verified featured consortium approvedAt order';
 
 const activeNow = () => {
   const now = new Date();
@@ -137,7 +137,7 @@ router.get(
     const q = clean(req.query.q, 80);
     if (q) {
       const re = new RegExp(escapeRe(q), 'i');
-      filter.$and = T([{ $or: [{ name: re }, { acronym: re }, { city: re }, { 'tagline.fr': re }, { 'tagline.en': re }, { services: re }] }]);
+      filter.$and = T([{ $or: [{ name: re }, { acronym: re }, { city: re }, { 'tagline.fr': re }, { 'tagline.en': re }, { services: re }, { sectorOther: re }] }]);
     }
     const limit = Math.min(48, Math.max(6, Number.parseInt(req.query.limit, 10) || 24));
     const page = pageOf(req.query.page);

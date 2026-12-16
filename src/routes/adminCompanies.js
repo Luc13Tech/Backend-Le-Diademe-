@@ -7,6 +7,7 @@ import { BusinessRequest } from '../models/BusinessRequest.js';
 import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS, STATUS_LABELS } from '../models/Company.js';
 import { Member } from '../models/Member.js';
 import { Opportunity } from '../models/Opportunity.js';
+import { Sector } from '../models/content.js';
 import { audit } from '../services/audit.js';
 import { parseCompanyInput } from '../services/companyInput.js';
 import { EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
@@ -58,7 +59,8 @@ async function fullView(c) {
 function buildFilter(q) {
   const filter = { deletedAt: q.trash === '1' ? T({ $ne: null }) : null };
   if (COMPANY_STATUSES.includes(q.status)) filter.status = q.status;
-  if (isId(q.sector)) filter.sector = q.sector;
+  if (isId(q.sector)) filter.$and = T([{ $or: T([{ sector: new mongoose.Types.ObjectId(q.sector) }, { otherSectors: new mongoose.Types.ObjectId(q.sector) }]) }]);
+  if (q.flag === 'othersector') filter.sectorOther = T({ $nin: ['', null] });
   const country = clean(q.country, 80);
   if (country) filter.country = country;
   if (q.flag === 'featured') filter.featured = true;
@@ -67,7 +69,7 @@ function buildFilter(q) {
   if (q.flag === 'noowner') filter.owner = null;
   if (q.fresh === '1') { filter.adminSeenAt = null; filter.owner = T({ $ne: null }); }
   if (MEMBER_TYPES.includes(q.type)) filter.memberType = q.type;
-  const or = searchOr(q.q, ['name', 'acronym', 'email', 'phone', 'city', 'ninea', 'rccm', 'director.name']);
+  const or = searchOr(q.q, ['name', 'acronym', 'email', 'phone', 'city', 'ninea', 'rccm', 'director.name', 'sectorOther']);
   if (or) filter.$or = or;
   return filter;
 }
@@ -80,7 +82,7 @@ router.get(
     const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? { order: 1, name: 1 } : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
     const [items, total, counts, countries] = await Promise.all([
       Company.find(filter).sort(sort).skip((page - 1) * PAGE).limit(PAGE)
-        .select('name slug logo memberType status sector city country email phone whatsapp description.fr featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner adminSeenAt lastReminderAt reminderCount documents.status documents.kind')
+        .select('name slug logo memberType status sector sectorOther city country email phone whatsapp description.fr featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner adminSeenAt lastReminderAt reminderCount documents.status documents.kind')
         .populate('sector', SECTOR_FIELDS).populate('owner', 'name email phone'),
       Company.countDocuments(filter),
       Company.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
@@ -117,13 +119,13 @@ router.get(
 router.get(
   '/export.csv',
   asyncHandler(async (req, res) => {
-    const items = await Company.find(buildFilter({ ...req.query, page: undefined })).sort({ name: 1 }).populate('sector', SECTOR_FIELDS).populate('owner', 'name email phone').lean();
+    const items = await Company.find(buildFilter({ ...req.query, page: undefined })).sort({ name: 1 }).populate('sector', SECTOR_FIELDS).populate('otherSectors', SECTOR_FIELDS).populate('owner', 'name email phone').lean();
     sendCsv(
       res,
       'entreprises-diademe',
-      ['Raison sociale', 'Sigle', 'Catégorie', 'Statut', 'Secteur', 'Pays', 'Ville', 'Adresse', 'Téléphone', 'WhatsApp', 'E-mail', 'Site web', 'Dirigeant', 'Fonction', 'Forme juridique', 'NINEA', 'RCCM', 'Création', 'Effectif', 'Consortium', 'Mise en avant', 'Vérifiée', 'Compte', 'E-mail du compte', 'Téléphone du compte', 'Inscrite le', 'Validée le', 'Vues'],
+      ['Raison sociale', 'Sigle', 'Catégorie', 'Statut', 'Secteur', 'Autres secteurs', 'Autre domaine (saisi)', 'Pays', 'Ville', 'Adresse', 'Téléphone', 'WhatsApp', 'E-mail', 'Site web', 'Dirigeant', 'Fonction', 'Forme juridique', 'NINEA', 'RCCM', 'Création', 'Effectif', 'Consortium', 'Mise en avant', 'Vérifiée', 'Compte', 'E-mail du compte', 'Téléphone du compte', 'Inscrite le', 'Validée le', 'Vues'],
       items.map((c) => [
-        c.name, c.acronym, MEMBER_TYPE_LABELS[c.memberType] || '', STATUS_LABELS[c.status], c.sector?.name?.fr || '', c.country, c.city, c.address, c.phone, c.whatsapp, c.email, c.website,
+        c.name, c.acronym, MEMBER_TYPE_LABELS[c.memberType] || '', STATUS_LABELS[c.status], c.sector?.name?.fr || '', (c.otherSectors || []).map((x) => x?.name?.fr).filter(Boolean).join(', '), c.sectorOther || '', c.country, c.city, c.address, c.phone, c.whatsapp, c.email, c.website,
         c.director?.name, c.director?.title, c.legalForm, c.ninea, c.rccm, c.foundedYear || '', c.size, c.consortium ? 'Oui' : 'Non', c.featured ? 'Oui' : 'Non',
         c.verified ? 'Oui' : 'Non', c.owner?.name || '', c.owner?.email || '', c.owner?.phone || '', day(c.createdAt), day(c.approvedAt), c.views || 0,
       ])
@@ -212,6 +214,63 @@ router.get(
         waiting: reminded.filter((c) => ['draft', 'rejected'].includes(c.status)).length,
       },
     });
+  })
+);
+
+// Domaines d'activité saisis par les entreprises (« Autre ») : regroupés pour en faire de vrais secteurs.
+const normSector = (x) => clean(x, 160).toLowerCase();
+const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+router.get(
+  '/sector-proposals',
+  asyncHandler(async (_req, res) => {
+    const rows = await Company.find({ deletedAt: null, sectorOther: T({ $nin: ['', null] }) })
+      .select('name status sectorOther sector otherSectors createdAt').sort({ createdAt: -1 }).limit(500).lean();
+    const groups = new Map();
+    for (const c of rows) {
+      const key = normSector(c.sectorOther);
+      if (!key) continue;
+      const g = groups.get(key) || { text: clean(c.sectorOther, 160), count: 0, companies: [] };
+      g.count += 1;
+      if (g.companies.length < 12) g.companies.push({ id: String(c._id), name: c.name, status: c.status, statusLabel: STATUS_LABELS[c.status] });
+      groups.set(key, g);
+    }
+    res.json({ items: [...groups.values()].sort((a, b) => b.count - a.count || a.text.localeCompare(b.text, 'fr')) });
+  })
+);
+
+// Rattache toutes les entreprises ayant saisi ce domaine à un secteur existant ou nouvellement créé.
+router.post(
+  '/sector-proposals/adopt',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const b = body(req);
+    const text = clean(b.text, 160);
+    if (!text) throw new HttpError(400, 'Domaine manquant.');
+    let sector;
+    if (isId(String(b.sectorId || ''))) {
+      sector = await Sector.findOne({ _id: b.sectorId, deletedAt: null });
+      if (!sector) throw new HttpError(404, 'Secteur introuvable.');
+    } else {
+      const fr = clean(b.name?.fr, 120);
+      const en = clean(b.name?.en, 120);
+      if (!fr || !en) throw new HttpError(400, 'Indiquez le nom du secteur en français et en anglais.', [{ path: 'name', message: 'Nom FR et EN obligatoires.' }]);
+      const last = await Sector.findOne({ deletedAt: null }).sort({ order: -1 }).select('order').lean();
+      sector = await Sector.create({ name: { fr, en }, icon: 'briefcase', order: (last?.order || 0) + 1, active: true });
+      await audit(req, { action: 'content.create', targetType: 'sectors', targetId: sector._id, label: fr });
+    }
+    const companies = await Company.find({ deletedAt: null, sectorOther: new RegExp(`^\\s*${escapeRe(text)}\\s*$`, 'i') });
+    let updated = 0;
+    for (const c of companies) {
+      const sid = String(sector._id);
+      if (!c.sector) c.sector = sector._id;
+      else if (String(c.sector) !== sid && !c.otherSectors.some((x) => String(x) === sid) && c.otherSectors.length < 5) c.otherSectors.push(sector._id);
+      c.sectorOther = '';
+      await c.save();
+      updated += 1;
+    }
+    await audit(req, { action: 'company.sector.adopt', targetType: 'company', label: `« ${text} » → ${sector.name?.fr}`, details: { text, sector: String(sector._id), updated } });
+    res.json({ ok: true, updated, sector: { id: String(sector._id), name: sector.name } });
   })
 );
 

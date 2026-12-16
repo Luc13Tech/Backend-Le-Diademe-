@@ -34,7 +34,7 @@ const MAX_GALLERY = 12;
 const MAX_DOCS = 15;
 const SECTOR_FIELDS = 'name icon';
 // Champs de l'entreprise acceptés dès le formulaire d'inscription.
-const REGISTER_FIELDS = ['acronym', 'memberType', 'sector', 'legalForm', 'country', 'city', 'address', 'phone', 'whatsapp', 'email', 'website', 'tagline', 'description', 'director'];
+const REGISTER_FIELDS = ['acronym', 'memberType', 'sector', 'otherSectors', 'sectorOther', 'legalForm', 'country', 'city', 'address', 'phone', 'whatsapp', 'email', 'website', 'tagline', 'description', 'director'];
 
 const profileOf = (m) => ({
   id: String(m._id),

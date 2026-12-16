@@ -183,8 +183,8 @@ export async function getDashboard(days = 30) {
     countBy(ContactMessage, live, 'status'),
     byDay(ContactMessage, live, since),
     Sector.find({ deletedAt: null }).select('name').lean(),
-    Company.find({ ...live, status: 'pending' }).sort({ submittedAt: 1 }).limit(8).select('name slug logo city country submittedAt sector').populate('sector', 'name'),
-    Company.find(live).sort({ createdAt: -1 }).limit(8).select('name slug logo status createdAt city country adminSeenAt owner phone whatsapp email sector description.fr documents.kind documents.status').populate('owner', 'name email phone').populate('sector', 'name'),
+    Company.find({ ...live, status: 'pending' }).sort({ submittedAt: 1 }).limit(8).select('name slug logo city country submittedAt sector sectorOther').populate('sector', 'name'),
+    Company.find(live).sort({ createdAt: -1 }).limit(8).select('name slug logo status createdAt city country adminSeenAt owner phone whatsapp email sector sectorOther description.fr documents.kind documents.status').populate('owner', 'name email phone').populate('sector', 'name'),
   ]);
   const requiredDocs = (await getSettings()).membership?.requiredDocuments || [];
   const sectorName = Object.fromEntries(sectors.map((s) => [String(s._id), s.name?.fr || 'Secteur']));

@@ -75,7 +75,13 @@ export async function parseCompanyInput(raw, { allowed = EDITABLE_FIELDS } = {})
       else out.sector = id;
     }
   }
-  if (has('otherSectors')) out.otherSectors = await sectorIds((Array.isArray(b.otherSectors) ? b.otherSectors : []).map(String).slice(0, 5));
+  if (has('otherSectors')) {
+    const main = out.sector ? String(out.sector) : String(b.sector || '');
+    const ids = [...new Set((Array.isArray(b.otherSectors) ? b.otherSectors : []).map(String))].filter((x) => x !== main).slice(0, 5);
+    out.otherSectors = await sectorIds(ids);
+  }
+  // « Autre » : domaine que l'entreprise n'a pas trouvé dans la liste (plusieurs séparés par des virgules).
+  if (has('sectorOther')) out.sectorOther = clean(b.sectorOther, 160);
 
   if (issues.length) throw new HttpError(400, 'Données invalides.', issues);
   return out;
