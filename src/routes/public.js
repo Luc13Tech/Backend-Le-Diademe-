@@ -286,9 +286,10 @@ router.get(
   asyncHandler(async (_req, res) => {
     const [companies, news, pages] = await Promise.all([
       Company.find(LIVE_COMPANY).select('slug updatedAt').lean(),
-      News.find({ active: true, deletedAt: null }).select('slug updatedAt').lean(),
+      News.find({ active: true, deletedAt: null, publishedAt: T({ $lte: new Date() }) }).select('slug updatedAt').lean(),
       Page.find({ active: true, deletedAt: null }).select('key updatedAt').lean(),
     ]);
+    res.set('Cache-Control', 'public, max-age=3600');
     res.json({ companies: companies.map((c) => ({ slug: c.slug, updatedAt: c.updatedAt })), news: news.map((n) => ({ slug: n.slug, updatedAt: n.updatedAt })), pages: pages.map((p) => ({ key: p.key, updatedAt: p.updatedAt })) });
   })
 );
