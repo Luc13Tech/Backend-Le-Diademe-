@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import { AdminUser } from '../models/AdminUser.js';
-import { ClubSection, Page, Sector, Value } from '../models/content.js';
+import { ClubSection, Faq, Page, Sector, Value } from '../models/content.js';
 import { Company } from '../models/Company.js';
 import { CHARTER_FULL_EN, CHARTER_FULL_FR } from '../data/charter.js';
 import { CHARTER_TEXT, CHARTER_TEXT_EN, CLUB_INTRO, DOSSIER_SECTIONS, DOSSIER_SECTORS, DOSSIER_VALUES } from '../data/dossier.js';
@@ -104,6 +104,7 @@ export async function bootstrapContent() {
   await fillEnglish();
   await enrichCharter();
   await retireDocuments();
+  await faqWithoutDocuments();
 }
 
 /**
@@ -332,4 +333,65 @@ export async function retireDocuments() {
       ...submitted.map((n) => `• ${n}`),
     ]).catch((e) => console.error('[mail]', e.message));
   }
+}
+
+/**
+ * FAQ sans pièces justificatives (décision du club, décembre 2026) : les questions qui demandaient le RCCM,
+ * le NINEA ou des documents sont réécrites une seule fois, en français et en anglais. Elles restent
+ * modifiables ensuite dans l'administration (Questions fréquentes). Les autres questions ne sont pas touchées.
+ */
+const FAQ_MIGRATION = 'faq-sans-pieces-v1';
+const DOC_WORDS = /pi[eè]ces?|justificati|documents?|RCCM|NINEA|registre du commerce|trade register|statuts|articles of association|attestation|plaquette|brochure/i;
+const FAQ_TEXT = {
+  docs: {
+    question: { fr: 'Faut-il fournir des documents (RCCM, NINEA…) ?', en: 'Do I need to provide documents (trade register, NINEA…)?' },
+    answer: {
+      fr: 'Non. Aucun fichier ni copie de document n’est demandé pour rejoindre le club. Vous pouvez simplement saisir votre NINEA et votre numéro de registre du commerce (RCCM) sur votre fiche, de façon facultative. Seul votre logo est demandé, pour présenter votre entreprise dans l’annuaire.',
+      en: 'No. No file or copy of any document is required to join the club. You can simply type your NINEA and trade register (RCCM) number on your profile, which is optional. Only your logo is requested, to present your company in the directory.',
+    },
+  },
+  register: {
+    fr: 'L’inscription se fait en 5 étapes simples : 1. vos coordonnées et le nom de l’entreprise ; 2. le code reçu par e-mail ; 3. l’entreprise (secteurs, pays, ville) ; 4. les contacts et une courte présentation ; 5. le logo, puis « Envoyer mon inscription au club ». Une barre de progression vous indique à tout moment ce qu’il reste à renseigner. Aucun document n’est demandé.',
+    en: 'Registration takes 5 simple steps: 1. your details and the company name; 2. the code received by email; 3. the company (sectors, country, city); 4. contacts and a short presentation; 5. the logo, then “Send my registration to the club”. A progress bar shows you at all times what is left to fill in. No document is required.',
+  },
+  validation: {
+    fr: 'Dès que vous envoyez votre inscription, le club vérifie les informations de votre fiche. Vous recevez un e-mail dès que votre entreprise est validée et publiée dans l’annuaire.',
+    en: 'As soon as you send your registration, the club checks the information on your profile. You receive an email as soon as your company is approved and listed in the directory.',
+  },
+  data: {
+    question: { fr: 'Mes données sont-elles protégées ?', en: 'Is my data protected?' },
+    answer: {
+      fr: 'Oui. Vos informations servent uniquement au fonctionnement du club, et vos coordonnées complètes ne sont visibles que par les membres connectés. Aucun document officiel n’est demandé ni conservé par la plateforme. Les membres s’engagent également à respecter la charte et la confidentialité des échanges.',
+      en: 'Yes. Your information is used only to run the club, and your full contact details are visible only to signed-in members. No official document is requested or kept by the platform. Members also commit to the charter and to keeping exchanges confidential.',
+    },
+  },
+};
+export async function faqWithoutDocuments() {
+  const st = await Settings.findById('main').select('appliedMigrations');
+  if (!st || (st.appliedMigrations || []).includes(FAQ_MIGRATION)) return;
+  const items = await Faq.find({ deletedAt: null });
+  const changed = [];
+  const left = [];
+  for (const f of items) {
+    const q = `${f.question?.fr || ''} ${f.question?.en || ''}`;
+    const a = `${f.answer?.fr || ''} ${f.answer?.en || ''}`;
+    const mentions = DOC_WORDS.test(q) || DOC_WORDS.test(a);
+    let kind = '';
+    if (/prot[eé]g|protect|confidenti|s[ée]curi/i.test(q)) kind = mentions ? 'data' : '';
+    else if (DOC_WORDS.test(q)) kind = 'docs';
+    else if (/comment.*inscri|how.*(register|sign up|join)/i.test(q)) kind = 'register';
+    else if (/combien de temps|d[ée]lai|how long/i.test(q)) kind = mentions ? 'validation' : '';
+    if (!kind) {
+      if (mentions) left.push(f.question?.fr || f.question?.en || String(f._id));
+      continue;
+    }
+    const t = FAQ_TEXT[kind];
+    if (t.question) f.set('question', t.question);
+    f.set('answer', t.answer || t);
+    await f.save();
+    changed.push(f.question?.fr);
+  }
+  await audit(null, { action: 'content.update', targetType: 'faq', label: `FAQ : ${changed.length} question(s) réécrite(s) sans pièces justificatives`, details: { changed, toCheck: left }, actor: { type: 'system' } });
+  await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: FAQ_MIGRATION } });
+  console.log(`[init] FAQ sans pièces justificatives : ${changed.length} question(s) réécrite(s).${left.length ? ` À relire : ${left.join(' | ')}` : ''}`);
 }
