@@ -2,9 +2,9 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { requireTurnstile } from '../middleware/cloudflare.js';
 import { codeLimiter, formLimiter, limiter, uploadLimiter, verifyLimiter } from '../middleware/rateLimit.js';
-import { documentUpload, imageUpload, readFile } from '../middleware/upload.js';
+import { imageUpload, readFile } from '../middleware/upload.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
-import { Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS } from '../models/Company.js';
+import { Company, MEMBER_TYPES, MEMBER_TYPE_LABELS } from '../models/Company.js';
 import { Member } from '../models/Member.js';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
@@ -12,7 +12,7 @@ import { CODE_MAX_TRIES, CODE_MINUTES, CODE_RESEND_SECONDS, hashCode, newCode, s
 import { parseCompanyInput } from '../services/companyInput.js';
 import { EDITABLE_FIELDS, LOCKED_AFTER_APPROVAL, companyView, missingForSubmission } from '../services/companyService.js';
 import { mailEnabled, notifyAdmins, sendBusinessRequest, sendMemberCode } from '../services/mailer.js';
-import { privateDocumentUrl, uploadImage, uploadPrivateDocument } from '../services/media.js';
+import { uploadImage } from '../services/media.js';
 import { UPLOAD_SECONDS, clearMemberCookie, readMember, requireMember, requireMemberOrUpload, setMemberCookie, uploadToken } from '../services/memberSession.js';
 import { env } from '../config/env.js';
 import { getSettings } from '../services/settingsService.js';
@@ -25,13 +25,12 @@ import { uniqueSlug } from '../utils/slug.js';
 
 /**
  * Espace membre : inscription (compte + entreprise), connexion par code e-mail,
- * fiche de l'entreprise, logo, galerie, pièces justificatives, opportunités et mises en relation.
+ * fiche de l'entreprise, logo, galerie, opportunités et mises en relation.
  */
 const router = Router();
 const T = (x) => mongoose.trusted(x);
 const accountLimiter = limiter(300, 15, 'Trop de requêtes.');
 const MAX_GALLERY = 12;
-const MAX_DOCS = 15;
 const SECTOR_FIELDS = 'name icon';
 // Champs de l'entreprise acceptés dès le formulaire d'inscription.
 const REGISTER_FIELDS = ['acronym', 'memberType', 'sector', 'otherSectors', 'sectorOther', 'legalForm', 'country', 'city', 'address', 'phone', 'whatsapp', 'email', 'website', 'tagline', 'description', 'director'];
@@ -197,15 +196,12 @@ router.get(
   asyncHandler(async (req, res) => {
     const m = await readMember(req);
     if (!m) return res.json({ member: null });
-    const [c, s] = await Promise.all([Company.findOne({ owner: m._id, deletedAt: null }).populate('sector', SECTOR_FIELDS).populate('otherSectors', SECTOR_FIELDS), getSettings()]);
-    const required = s.membership?.requiredDocuments || [];
+    const c = await Company.findOne({ owner: m._id, deletedAt: null }).populate('sector', SECTOR_FIELDS).populate('otherSectors', SECTOR_FIELDS);
     const unread = c ? await BusinessRequest.countDocuments({ toCompany: c._id, status: 'new', deletedAt: null }) : 0;
     return res.json({
       member: profileOf(m),
       company: c ? companyView(c, 'owner') : null,
-      missing: c && ['draft', 'rejected'].includes(c.status) ? missingForSubmission(c, required) : [],
-      requiredDocuments: required.map((k) => ({ kind: k, label: DOC_LABELS[k] })),
-      documentKinds: DOC_KINDS.map((k) => ({ kind: k, label: DOC_LABELS[k] })),
+      missing: c && ['draft', 'rejected'].includes(c.status) ? missingForSubmission(c) : [],
       memberTypes: MEMBER_TYPES.map((k) => ({ value: k, label: MEMBER_TYPE_LABELS[k] })),
       lockedFields: c?.status === 'approved' ? LOCKED_AFTER_APPROVAL : [],
       unreadRequests: unread,
@@ -293,8 +289,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const c = await ownCompany(req.member);
     if (!['draft', 'rejected'].includes(c.status)) throw new HttpError(400, c.status === 'pending' ? 'Votre fiche est déjà en cours d’examen.' : 'Votre fiche n’a pas besoin d’être soumise.');
-    const s = await getSettings();
-    const missing = missingForSubmission(c, s.membership?.requiredDocuments || []);
+    const missing = missingForSubmission(c);
     if (missing.length) throw new HttpError(400, 'Fiche incomplète.', missing.map((m) => ({ path: 'fiche', message: m })));
     c.status = 'pending';
     c.submittedAt = new Date();
@@ -356,58 +351,6 @@ router.delete(
     if (!g) throw new HttpError(404, 'Image introuvable.');
     g.deleteOne();
     await c.save();
-    res.json(companyView(await ownCompany(req.member), 'owner'));
-  })
-);
-
-// Pièces justificatives (privées).
-router.post(
-  '/company/documents',
-  uploadLimiter,
-  requireMemberOrUpload,
-  documentUpload,
-  asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
-    editableOrThrow(c);
-    const kind = DOC_KINDS.includes(req.body?.kind) ? req.body.kind : null;
-    if (!kind) throw new HttpError(400, 'Type de pièce inconnu.');
-    if (c.documents.length >= MAX_DOCS) throw new HttpError(400, `Limite de ${MAX_DOCS} pièces atteinte.`);
-    const f = readFile(req, ['pdf', 'jpg', 'png', 'webp']);
-    const up = await uploadPrivateDocument(f.buffer, f.format, `companies/${c._id}/documents`);
-    c.documents.push({ kind, label: clean(req.body?.label, 160) || DOC_LABELS[kind], fileName: f.name, ...up, status: 'pending', uploadedBy: 'member' });
-    await c.save();
-    await audit(req, { action: 'company.document.add', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[kind]}` });
-    res.status(201).json(companyView(await ownCompany(req.member), 'owner'));
-  })
-);
-
-router.get(
-  '/company/documents/:docId/url',
-  accountLimiter,
-  requireMember,
-  asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
-    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
-    if (!d) throw new HttpError(404, 'Pièce introuvable.');
-    res.json({ url: privateDocumentUrl(d, { download: req.query.download === '1' }), expiresInSeconds: 600 });
-  })
-);
-
-router.delete(
-  '/company/documents/:docId',
-  accountLimiter,
-  requireMember,
-  asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
-    editableOrThrow(c);
-    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
-    if (!d) throw new HttpError(404, 'Pièce introuvable.');
-    if (c.status === 'pending') throw new HttpError(400, 'Fiche en cours d’examen : les pièces ne peuvent pas être retirées.');
-    if (d.status === 'accepted' && c.status === 'approved') throw new HttpError(400, 'Une pièce validée ne peut être retirée que par le club.');
-    const info = { kind: d.kind, publicId: d.publicId };
-    d.deleteOne();
-    await c.save();
-    await audit(req, { action: 'company.document.remove', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[info.kind]}`, details: info });
     res.json(companyView(await ownCompany(req.member), 'owner'));
   })
 );

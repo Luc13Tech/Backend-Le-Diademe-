@@ -4,8 +4,8 @@ import { baseOptions, lang, link, media, mediaSchema, str } from './_common.js';
 /**
  * Fiche d'une entreprise membre du club.
  * Parcours : brouillon → en attente (soumise) → validée | refusée ; suspendue possible.
- * Les pièces justificatives sont PRIVÉES sur Cloudinary (type « authenticated ») :
- * elles ne s'ouvrent qu'avec un lien signé de quelques minutes, depuis l'administration ou l'espace du membre.
+ * Aucune pièce justificative n'est demandée : le NINEA et le RCCM s'écrivent sur la fiche (facultatifs).
+ * Le champ « documents » ne sert plus qu'à l'ancienne migration de suppression (voir bootstrap.retireDocuments).
  */
 export const COMPANY_STATUSES = ['draft', 'pending', 'approved', 'rejected', 'suspended'];
 export const STATUS_LABELS = { draft: 'Brouillon', pending: 'En attente', approved: 'Validée', rejected: 'Refusée', suspended: 'Suspendue' };

@@ -42,7 +42,7 @@ export async function readMember(req) {
 
 /**
  * Jeton d'envoi de fichiers (10 minutes) : le site l'obtient par l'API (cookie de session), puis envoie
- * logo, images et pièces DIRECTEMENT au serveur, sans passer par Vercel (fichiers jusqu'à 10 Mo).
+ * logo et images DIRECTEMENT au serveur, sans passer par Vercel (fichiers jusqu'à 10 Mo).
  */
 export const UPLOAD_SECONDS = 600;
 export function uploadToken(member) {

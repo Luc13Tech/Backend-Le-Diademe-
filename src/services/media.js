@@ -1,13 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import cloudinary from '../config/cloudinary.js';
 import { env } from '../config/env.js';
 
 /**
  * Envoi vers Cloudinary.
  * - Images publiques (logos, couvertures, galeries, contenus) : type « upload ».
- * - Pièces justificatives : type « authenticated » (PRIVÉES) ; un PDF est stocké en « raw ».
- *   Elles ne s'ouvrent qu'avec un lien de téléchargement signé, valable 10 minutes.
- * Aucun fichier n'est effacé automatiquement de Cloudinary (pas de perte de données).
+ * Les pièces justificatives (fichiers privés) ne sont plus acceptées : voir purgePrivateDocuments.
  */
 const root = () => env.cloudinary.folder;
 
@@ -32,28 +29,26 @@ export async function uploadImage(buffer, folder) {
   return { url: r.secure_url, publicId: r.public_id, width: r.width || 0, height: r.height || 0 };
 }
 
-export async function uploadPrivateDocument(buffer, format, folder) {
-  const resourceType = format === 'pdf' ? 'raw' : 'image';
-  const r = await uploadStream(buffer, {
-    folder: `${root()}/${folder}`,
-    resource_type: resourceType,
-    type: 'authenticated',
-    overwrite: false,
-    // Un fichier « raw » garde son extension dans son identifiant (ouverture correcte du PDF).
-    ...(resourceType === 'raw' ? { public_id: `${randomUUID()}.pdf` } : { unique_filename: true }),
-  });
-  return { publicId: r.public_id, resourceType, format, bytes: r.bytes || 0 };
-}
-
-/** Lien de consultation temporaire d'une pièce privée (10 minutes). */
-export function privateDocumentUrl(doc, { download = false } = {}) {
-  const expires = Math.round(Date.now() / 1000) + 600;
-  return cloudinary.utils.private_download_url(doc.publicId, doc.resourceType === 'raw' ? '' : doc.format, {
-    resource_type: doc.resourceType,
-    type: 'authenticated',
-    expires_at: expires,
-    attachment: download,
-  });
+/**
+ * Suppression DÉFINITIVE des anciennes pièces justificatives privées (NINEA, RCCM…), à la demande du club :
+ * le club ne conserve plus aucune copie de ces documents. Les fichiers listés sont effacés, puis tout
+ * ce qui reste en privé (« authenticated ») dans le dossier des entreprises, y compris les pièces
+ * retirées autrefois mais restées sur Cloudinary. Logos, couvertures et galeries (publics) ne sont pas touchés.
+ */
+export async function purgePrivateDocuments(publicIds = []) {
+  const prefix = `${root() ? `${root()}/` : ''}companies/`;
+  const count = (r) => Object.values(r?.deleted || {}).filter((v) => v === 'deleted').length;
+  let deleted = 0;
+  for (const resourceType of ['image', 'raw']) {
+    const opts = { resource_type: resourceType, type: 'authenticated', invalidate: true };
+    for (let i = 0; i < publicIds.length; i += 100) deleted += count(await cloudinary.api.delete_resources(publicIds.slice(i, i + 100), opts));
+    for (let n = 0; n < 50; n += 1) {
+      const r = await cloudinary.api.delete_resources_by_prefix(prefix, opts);
+      deleted += count(r);
+      if (!r.partial) break;
+    }
+  }
+  return deleted;
 }
 
 export const cloudinaryReady = () => Boolean(env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret);

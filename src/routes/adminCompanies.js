@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
-import { documentUpload, imageUpload, readFile } from '../middleware/upload.js';
+import { imageUpload, readFile } from '../middleware/upload.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
-import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS, STATUS_LABELS } from '../models/Company.js';
+import { COMPANY_STATUSES, Company, MEMBER_TYPES, MEMBER_TYPE_LABELS, STATUS_LABELS } from '../models/Company.js';
 import { Member } from '../models/Member.js';
 import { Opportunity } from '../models/Opportunity.js';
 import { Sector } from '../models/content.js';
@@ -12,15 +12,14 @@ import { audit } from '../services/audit.js';
 import { parseCompanyInput } from '../services/companyInput.js';
 import { EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
 import { mailEnabled, sendCompanyDecision, sendCompletionReminder } from '../services/mailer.js';
-import { privateDocumentUrl, uploadImage, uploadPrivateDocument } from '../services/media.js';
-import { getSettings } from '../services/settingsService.js';
+import { uploadImage } from '../services/media.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { day, sendCsv } from '../utils/csv.js';
 import { HttpError } from '../utils/httpError.js';
 import { EMAIL_RE, body, clean, isId, pageOf, searchOr, text } from '../utils/validate.js';
 import { uniqueSlug } from '../utils/slug.js';
 
-/** Administration des entreprises : liste, fiche complète, validation, pièces, mise en avant, corbeille. */
+/** Administration des entreprises : liste, fiche complète, validation, mise en avant, corbeille. */
 const router = Router();
 const T = (x) => mongoose.trusted(x);
 const PAGE = 25;
@@ -37,7 +36,6 @@ const findCompany = async (id) => {
 
 /** Fiche complète pour l'administration. */
 async function fullView(c) {
-  const s = await getSettings();
   const [opportunities, sent, received, history] = await Promise.all([
     Opportunity.countDocuments({ company: c._id, deletedAt: null }),
     BusinessRequest.countDocuments({ fromCompany: c._id, deletedAt: null }),
@@ -45,12 +43,12 @@ async function fullView(c) {
     AuditLog.find({ targetType: 'company', targetId: String(c._id) }).sort({ at: -1 }).limit(40).lean(),
   ]);
   const o = c.toJSON();
-  o.documents = (o.documents || []).map((d) => ({ ...d, id: String(d._id), kindLabel: DOC_LABELS[d.kind] || d.kind }));
+  delete o.documents;
   o.gallery = (o.gallery || []).map((g) => ({ ...g, id: String(g._id) }));
   return {
     ...o,
     statusLabel: STATUS_LABELS[o.status],
-    missing: missingForSubmission(c, s.membership?.requiredDocuments || []),
+    missing: missingForSubmission(c),
     counts: { opportunities, requestsSent: sent, requestsReceived: received },
     history: history.map((h) => ({ at: h.at, action: h.action, by: h.actorEmail, actorType: h.actorType, label: h.label, details: h.details })),
   };
@@ -88,21 +86,17 @@ router.get(
       Company.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       Company.distinct('country', { deletedAt: null }),
     ]);
-    const [trash, fresh, st] = await Promise.all([
+    const [trash, fresh] = await Promise.all([
       Company.countDocuments({ deletedAt: T({ $ne: null }) }),
       Company.countDocuments({ deletedAt: null, adminSeenAt: null, owner: T({ $ne: null }) }),
-      getSettings(),
     ]);
-    const required = st.membership?.requiredDocuments || [];
     res.json({
       fresh,
       items: items.map((c) => {
         const o = c.toJSON();
         o.isNew = Boolean(o.owner) && !o.adminSeenAt;
-        o.completion = completionOf(c, required).pct;
+        o.completion = completionOf(c).pct;
         delete o.description;
-        o.pendingDocs = (o.documents || []).filter((d) => d.status === 'pending').length;
-        o.docsCount = (o.documents || []).length;
         delete o.documents;
         return o;
       }),
@@ -289,10 +283,10 @@ const REMIND_STATUSES = ['draft', 'rejected'];
 const ONE_REMINDER_EVERY_H = 12; // une même entreprise ne reçoit pas deux rappels en moins de 12 h
 const BULK_EVERY_DAYS = 3; // relance groupée : seulement les fiches non relancées depuis 3 jours
 
-async function remindOne(req, c, required, note, bulk = false) {
+async function remindOne(req, c, note, bulk = false) {
   const owner = c.owner;
   if (!owner?.email || owner.status === 'suspended') return 'noowner';
-  const missing = missingForSubmission(c, required);
+  const missing = missingForSubmission(c);
   await sendCompletionReminder({ to: owner.email, name: owner.name, company: c.name, missing, status: c.status, lang: owner.lang, note });
   await Company.updateOne({ _id: c._id }, { $set: { lastReminderAt: new Date() }, $inc: { reminderCount: 1 } });
   // Historique des relances (page « Relances » de l'administration).
@@ -320,11 +314,10 @@ router.post(
       owner: T({ $ne: null }),
       $or: [{ lastReminderAt: null }, { lastReminderAt: T({ $lt: limit }) }],
     }).limit(200).populate('owner', 'name email lang status');
-    const required = (await getSettings()).membership?.requiredDocuments || [];
     const out = { sent: 0, skipped: 0, failed: 0 };
     for (const c of list) {
       try {
-        const r = await remindOne(req, c, required, note, true);
+        const r = await remindOne(req, c, note, true);
         if (r === 'sent') out.sent += 1; else out.skipped += 1;
       } catch (err) {
         out.failed += 1;
@@ -350,8 +343,7 @@ router.post(
     if (c.lastReminderAt && Date.now() - c.lastReminderAt.getTime() < ONE_REMINDER_EVERY_H * 3600e3) {
       throw new HttpError(429, `Un rappel a déjà été envoyé à cette entreprise il y a moins de ${ONE_REMINDER_EVERY_H} heures.`);
     }
-    const required = (await getSettings()).membership?.requiredDocuments || [];
-    const r = await remindOne(req, c, required, text(body(req).note, 1000));
+    const r = await remindOne(req, c, text(body(req).note, 1000));
     if (r === 'noowner') throw new HttpError(400, 'Cette entreprise n’a pas de compte membre avec une adresse e-mail.');
     res.json({ ok: true, sentTo: c.owner.email, lastReminderAt: new Date(), reminderCount: (c.reminderCount || 0) + 1 });
   })
@@ -420,8 +412,6 @@ router.post(
   asyncHandler(async (req, res) => {
     const c = await findCompany(req.params.id);
     if (body(req).verified === true) c.verified = true;
-    // Les pièces encore en attente sont acceptées avec la fiche.
-    for (const d of c.documents) if (d.status === 'pending') d.status = 'accepted';
     const emailed = await decide(req, c, 'approved');
     res.json({ ...(await fullView(await findCompany(c._id))), emailed });
   })
@@ -534,72 +524,6 @@ router.delete(
     if (!g) throw new HttpError(404, 'Image introuvable.');
     g.deleteOne();
     await c.save();
-    res.json(await fullView(await findCompany(c._id)));
-  })
-);
-
-// ───────── Pièces justificatives ─────────
-
-router.post(
-  '/:id/documents',
-  EDIT,
-  documentUpload,
-  asyncHandler(async (req, res) => {
-    const c = await findCompany(req.params.id);
-    const kind = DOC_KINDS.includes(req.body?.kind) ? req.body.kind : null;
-    if (!kind) throw new HttpError(400, 'Type de pièce inconnu.');
-    const f = readFile(req, ['pdf', 'jpg', 'png', 'webp']);
-    const up = await uploadPrivateDocument(f.buffer, f.format, `companies/${c._id}/documents`);
-    c.documents.push({ kind, label: clean(req.body?.label, 160) || DOC_LABELS[kind], fileName: f.name, ...up, status: 'accepted', uploadedBy: 'admin' });
-    await c.save();
-    await audit(req, { action: 'company.document.add', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[kind]}` });
-    res.status(201).json(await fullView(await findCompany(c._id)));
-  })
-);
-
-router.get(
-  '/:id/documents/:docId/url',
-  asyncHandler(async (req, res) => {
-    const c = await findCompany(req.params.id);
-    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
-    if (!d) throw new HttpError(404, 'Pièce introuvable.');
-    await audit(req, { action: 'company.document.view', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[d.kind]}` });
-    res.json({ url: privateDocumentUrl(d, { download: req.query.download === '1' }), expiresInSeconds: 600 });
-  })
-);
-
-router.patch(
-  '/:id/documents/:docId',
-  asyncHandler(async (req, res) => {
-    const c = await findCompany(req.params.id);
-    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
-    if (!d) throw new HttpError(404, 'Pièce introuvable.');
-    const b = body(req);
-    if (b.status !== undefined) {
-      if (!['pending', 'accepted', 'rejected'].includes(b.status)) throw new HttpError(400, 'Statut inconnu.');
-      d.status = b.status;
-    }
-    if (b.note !== undefined) d.note = clean(b.note, 500);
-    if (b.kind !== undefined && DOC_KINDS.includes(b.kind)) d.kind = b.kind;
-    if (b.label !== undefined) d.label = clean(b.label, 160);
-    await c.save();
-    await audit(req, { action: 'company.document.review', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[d.kind]} : ${d.status}` });
-    res.json(await fullView(await findCompany(c._id)));
-  })
-);
-
-router.delete(
-  '/:id/documents/:docId',
-  EDIT,
-  asyncHandler(async (req, res) => {
-    const c = await findCompany(req.params.id);
-    const d = isId(req.params.docId) ? c.documents.id(req.params.docId) : null;
-    if (!d) throw new HttpError(404, 'Pièce introuvable.');
-    const info = { kind: d.kind, publicId: d.publicId, fileName: d.fileName };
-    d.deleteOne();
-    await c.save();
-    // Le fichier reste sur Cloudinary (aucune suppression définitive) ; sa référence est gardée au journal.
-    await audit(req, { action: 'company.document.remove', targetType: 'company', targetId: c._id, label: `${c.name} — ${DOC_LABELS[info.kind]}`, details: info });
     res.json(await fullView(await findCompany(c._id)));
   })
 );

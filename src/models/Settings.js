@@ -66,7 +66,8 @@ const schema = new mongoose.Schema(
       // L'annuaire complet (coordonnées, opportunités) n'est visible qu'après inscription et connexion.
       directoryRequiresLogin: { type: Boolean, default: true },
       moderateOpportunities: { type: Boolean, default: true },
-      requiredDocuments: { type: [{ type: String, enum: DOC_KINDS }], default: ['rccm', 'ninea'] },
+      // Ancien réglage (pièces justificatives) : plus utilisé, vidé à la migration « pieces-retirees-v1 ».
+      requiredDocuments: { type: [{ type: String, enum: DOC_KINDS }], default: [] },
       charter: lang(10000),
       welcomeMessage: lang(2000),
     },

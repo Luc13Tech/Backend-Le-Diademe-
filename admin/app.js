@@ -232,7 +232,7 @@
     if (f.type === 'section') return h('div', { class: 'full', style: { marginTop: '8px' } }, h('h3', null, f.label), f.help ? h('div', { class: 'help' }, f.help) : null);
     const val = get(draft, f.key);
     const ro = disabled || f.readonly;
-    const lab = (child) => h('label', { class: `field ${f.full || ['textarea', 'langArea', 'image', 'images', 'sectors', 'docKinds', 'tags'].includes(f.type) ? 'full' : ''}` }, h('span', { class: f.required ? 'req' : '' }, f.label), child, f.help ? h('span', { class: 'help' }, f.help) : null);
+    const lab = (child) => h('label', { class: `field ${f.full || ['textarea', 'langArea', 'image', 'images', 'sectors', 'tags'].includes(f.type) ? 'full' : ''}` }, h('span', { class: f.required ? 'req' : '' }, f.label), child, f.help ? h('span', { class: 'help' }, f.help) : null);
     const on = (v) => set(draft, f.key, v);
     switch (f.type) {
       case 'textarea':
@@ -269,13 +269,6 @@
           type: 'button', class: `chip ${cur.has(x.id) ? 'active' : ''}`, disabled: ro,
           onclick: (e) => { if (cur.has(x.id)) cur.delete(x.id); else cur.add(x.id); e.currentTarget.classList.toggle('active'); on([...cur]); },
         }, x.name.fr))));
-      }
-      case 'docKinds': {
-        const cur = new Set(Array.isArray(val) ? val : []);
-        return lab(h('div', { class: 'chips' }, (S.config?.documentKinds || []).map((x) => h('button', {
-          type: 'button', class: `chip ${cur.has(x.value) ? 'active' : ''}`,
-          onclick: (e) => { if (cur.has(x.value)) cur.delete(x.value); else cur.add(x.value); e.currentTarget.classList.toggle('active'); on([...cur]); },
-        }, x.label))));
       }
       case 'image': {
         const v = val && typeof val === 'object' ? val : {};
@@ -705,8 +698,8 @@
     { key: 'legalForm', label: 'Forme juridique', placeholder: 'SARL, SA, SAS, SUARL…' },
     { key: 'otherSectors', label: 'Autres secteurs (5 maximum)', type: 'sectors' },
     { key: 'sectorOther', label: 'Autre domaine précisé par l’entreprise', full: true, help: 'Saisi par l’entreprise quand son domaine n’était pas dans la liste. Pour le transformer en vrai secteur et y rattacher toutes les entreprises concernées : Contenus › Secteurs › « Domaines proposés ».' },
-    { key: 'ninea', label: 'NINEA / identifiant fiscal' },
-    { key: 'rccm', label: 'RCCM' },
+    { key: 'ninea', label: 'NINEA / identifiant fiscal', help: 'Écrit par l’entreprise (facultatif). Aucun fichier n’est demandé.' },
+    { key: 'rccm', label: 'Registre du commerce (RCCM)', help: 'Écrit par l’entreprise (facultatif).' },
     { key: 'foundedYear', label: 'Année de création', type: 'number' },
     { key: 'size', label: 'Effectif', type: 'select', options: [['', '—'], ...(S.config?.sizes || []).map((x) => [x, `${x} salariés`])] },
     { type: 'section', label: 'Présentation' },
@@ -807,7 +800,6 @@
       h('td', null, secLabel(c) || h('span', { class: 'muted' }, '—')),
       h('td', null, [c.city, c.country].filter(Boolean).join(', ') || h('span', { class: 'muted' }, '—')),
       h('td', null, c.owner ? h('div', null, c.owner.name, h('div', { class: 'muted small' }, c.owner.email), c.owner.phone ? h('div', { class: 'muted small' }, c.owner.phone) : null) : h('span', { class: 'muted small' }, 'Sans compte')),
-      h('td', null, c.docsCount ? `${c.docsCount} pièce${c.docsCount > 1 ? 's' : ''}` : h('span', { class: 'muted' }, 'Aucune'), c.pendingDocs ? h('div', { class: 'small', style: { color: 'var(--warn)' } }, `${c.pendingDocs} à vérifier`) : null),
       h('td', null, badge(c.status), ['draft', 'rejected'].includes(c.status) && typeof c.completion === 'number' ? fillBar(c.completion) : null,
         ['draft', 'rejected'].includes(c.status) ? remindInfo(c) : null,
         ['draft', 'rejected'].includes(c.status) && c.owner?.email && canEdit() ? h('button', { type: 'button', class: 'btn xs', style: { marginTop: '6px' }, onclick: (e) => { e.stopPropagation(); remindModal(c, () => route()); } }, icon('mail'), 'Rappel') : null),
@@ -821,7 +813,7 @@
       r.fresh ? h('div', { class: 'fresh-banner' }, icon('bell'), h('div', { class: 'grow' }, h('b', null, `${r.fresh} nouvelle${r.fresh > 1 ? 's' : ''} inscription${r.fresh > 1 ? 's' : ''}`), h('span', null, ' — repérées par la pastille « Nouvelle ». Elles cessent d’être nouvelles dès que vous ouvrez leur fiche.')),
         q.fresh === '1' ? null : btn('Les voir', () => setQuery('#/companies', { fresh: 1 }), 'sm gold'),
         btn('Tout marquer comme vu', async (b) => { if (await guarded(b, () => api('/companies/mark-seen', { method: 'POST', body: {} }))) { toast('Inscriptions marquées comme vues.'); refreshBadges(); setQuery('#/companies', { ...q, fresh: '' }); } }, 'sm')) : null,
-      h('div', { class: 'help', style: { margin: '0 0 12px' } }, 'Brouillon : l’entreprise est inscrite mais le membre n’a pas encore soumis sa fiche au club (logo, présentation, pièces…). Elle passe « En attente » dès qu’il la soumet. Vous pouvez aussi la valider directement depuis sa fiche.'),
+      h('div', { class: 'help', style: { margin: '0 0 12px' } }, 'Brouillon : l’entreprise est inscrite mais le membre n’a pas encore envoyé sa fiche au club (il lui manque par exemple le logo ou la présentation). Aucune pièce justificative n’est demandée. Elle passe « En attente » dès qu’il la soumet. Vous pouvez aussi la valider directement depuis sa fiche.'),
       tabs([['fresh', 'Nouvelles', r.fresh || 0], ['', 'Toutes', total], ['pending', 'En attente', r.byStatus.pending || 0], ['approved', 'Validées', r.byStatus.approved || 0], ['draft', 'Brouillons', r.byStatus.draft || 0], ['rejected', 'Refusées', r.byStatus.rejected || 0], ['suspended', 'Suspendues', r.byStatus.suspended || 0], ['reminders', 'Relances'], ['trash', 'Corbeille', r.trash]],
         q.trash === '1' ? 'trash' : q.fresh === '1' ? 'fresh' : status, (k) => (k === 'trash' ? setQuery('#/companies', { trash: 1 }) : k === 'fresh' ? setQuery('#/companies', { fresh: 1 }) : k === 'reminders' ? setQuery('#/companies', { view: 'reminders' }) : setQuery('#/companies', { status: k }))),
       h('div', { class: 'toolbar' },
@@ -831,7 +823,7 @@
         selectEl([['', 'Tous'], ['consortium', 'Consortium Hassaman State'], ['featured', 'Mises en avant'], ['verified', 'Vérifiées'], ['noowner', 'Sans compte membre'], ['othersector', 'Domaine « Autre » à classer']], q.flag, (v) => upd({ flag: v })),
         selectEl([['', 'Tri : dernière modification'], ['name', 'Tri : nom'], ['order', 'Tri : ordre d’affichage']], q.sort, (v) => upd({ sort: v }))),
       h('div', { class: 'card' }, r.items.length
-        ? h('div', null, h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', null, h('tr', null, ['Entreprise', 'Secteur', 'Ville', 'Compte membre', 'Pièces', 'Statut', 'Date'].map((t) => h('th', null, t)))), h('tbody', null, rows))),
+        ? h('div', null, h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', null, h('tr', null, ['Entreprise', 'Secteur', 'Ville', 'Compte membre', 'Statut', 'Date'].map((t) => h('th', null, t)))), h('tbody', null, rows))),
           pager(r.page, r.pages, r.total, (p) => setQuery('#/companies', { ...q, page: p })))
         : empty('Aucune entreprise ne correspond.', 'building')));
   }
@@ -842,7 +834,7 @@
       title: 'Nouvelle entreprise',
       wide: true,
       body: h('div', { class: 'stack' },
-        h('p', { class: 'muted small' }, 'Pour inscrire directement une entreprise (par exemple un membre fondateur). Le logo, la galerie et les pièces s’ajoutent ensuite sur sa fiche.'),
+        h('p', { class: 'muted small' }, 'Pour inscrire directement une entreprise (par exemple un membre fondateur). Le logo et la galerie s’ajoutent ensuite sur sa fiche.'),
         form([
           { key: 'name', label: 'Raison sociale', required: true },
           { key: 'sector', label: 'Secteur principal', type: 'sector' },
@@ -884,7 +876,6 @@
         }
         if (c.status !== 'approved') {
           actions.push(btn('Valider la fiche', async (b) => {
-            const pending = (c.documents || []).filter((x) => x.status === 'pending').length;
             const okBox = h('input', { type: 'checkbox', checked: true });
             const ok = await new Promise((resolve) => {
               let done = false;
@@ -892,7 +883,7 @@
                 title: `Valider « ${c.name} » ?`,
                 body: h('div', { class: 'stack' },
                   c.missing?.length ? h('div', { class: 'missing' }, 'Éléments encore manquants :', h('ul', null, c.missing.map((m) => h('li', null, m)))) : null,
-                  h('p', null, `L’entreprise apparaîtra dans l’annuaire${pending ? ` et ses ${pending} pièce(s) en attente seront acceptées` : ''}. Le membre est prévenu par e-mail.`),
+                  h('p', null, 'L’entreprise apparaîtra dans l’annuaire. Le membre est prévenu par e-mail.'),
                   h('label', { class: 'check' }, okBox, 'Attribuer le badge « Membre vérifié »')),
                 actions: [{ label: 'Annuler', onclick: () => { done = true; resolve(false); } }, { label: 'Valider', cls: 'ok', icon: 'check', onclick: () => { done = true; resolve(true); } }],
                 onclose: () => { if (!done) resolve(false); },
@@ -923,7 +914,7 @@
             : btn('Corbeille', async (b) => { if (await confirmBox('Mettre à la corbeille ?', `« ${c.name} » disparaît de l’annuaire. Elle reste restaurable à tout moment.`, { label: 'Mettre à la corbeille', cls: 'solid-danger' })) { if (await guarded(b, () => api(`/companies/${c.id}`, { method: 'DELETE' }))) { toast('Entreprise mise à la corbeille.'); go('#/companies'); } } }, 'sm danger', 'trash')) : null),
         c.status === 'rejected' && c.rejectionReason ? h('div', { class: 'card-body' }, h('div', { class: 'missing' }, `Motif du refus : ${c.rejectionReason}`)) : null,
         c.status === 'suspended' && c.rejectionReason ? h('div', { class: 'card-body' }, h('div', { class: 'missing' }, `Motif de la suspension : ${c.rejectionReason}`)) : null);
-      const T = [['fiche', 'Fiche'], ['documents', 'Pièces justificatives', (c.documents || []).length], ['medias', 'Logo et galerie'], ['visibilite', 'Visibilité'], ['compte', 'Compte membre'], ['activite', 'Historique']];
+      const T = [['fiche', 'Fiche'], ['medias', 'Logo et galerie'], ['visibilite', 'Visibilité'], ['compte', 'Compte membre'], ['activite', 'Historique']];
       const body = h('div');
       const setTab = (k) => setQuery(`#/companies/${c.id}`, { tab: k });
 
@@ -935,25 +926,6 @@
               h('label', { class: 'field', style: { minWidth: '280px' } }, 'Adresse de la fiche sur le site (slug)', h('input', { class: 'input mono', value: draft.slug, oninput: (e) => { draft.slug = e.target.value; } })),
               h('div', { class: 'grow' }),
               btn('Enregistrer les modifications', async (b) => { const r = await guarded(b, () => api(`/companies/${c.id}`, { method: 'PUT', body: companyPayload(draft) })); if (r) { c = r; toast('Fiche enregistrée.'); draw(); } }, 'gold lg', 'save')) : null));
-      }
-      if (tab === 'documents') {
-        const list = (c.documents || []);
-        body.append(h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', null, 'Pièces justificatives'), h('span', { class: 'muted small' }, 'Fichiers privés : chaque ouverture crée un lien valable 10 minutes.'), h('div', { class: 'grow' }),
-          canEdit() ? btn('Ajouter une pièce', async () => {
-            const kind = h('select', { class: 'input' }, S.config.documentKinds.map((k) => h('option', { value: k.value }, k.label)));
-            const label = h('input', { class: 'input', placeholder: 'Libellé (facultatif)' });
-            modal({ title: 'Ajouter une pièce', body: h('div', { class: 'stack' }, h('label', { class: 'field' }, 'Type', kind), h('label', { class: 'field' }, 'Libellé', label), h('p', { class: 'help' }, 'PDF, JPG, PNG ou WebP — 10 Mo maximum. Une pièce ajoutée par l’administration est acceptée d’office.')),
-              actions: [{ label: 'Annuler', onclick: () => true }, { label: 'Choisir le fichier', cls: 'gold', icon: 'upload', onclick: async (b) => { const file = await pickFile('application/pdf,image/jpeg,image/png,image/webp'); if (!file) return false; const r = await guarded(b, () => upload(`/companies/${c.id}/documents`, file, { kind: kind.value, label: label.value })); if (!r) return false; c = r; toast('Pièce ajoutée.'); draw(); return true; } }] });
-          }, 'sm gold', 'upload') : null),
-          h('div', { class: 'card-body' }, list.length ? list.map((d) => h('div', { class: 'doc-row' },
-            h('div', { class: 'doc-icon' }, d.format.toUpperCase()),
-            h('div', { class: 'grow' }, h('div', null, d.label || d.kindLabel), h('div', { class: 'muted small' }, `${d.kindLabel} · ${d.fileName || 'fichier'} · ${fmtBytes(d.bytes)} · ajoutée ${fmtDateTime(d.uploadedAt)} par ${d.uploadedBy === 'admin' ? 'l’administration' : 'le membre'}`), d.note ? h('div', { class: 'small', style: { color: 'var(--bad)' } }, `Note : ${d.note}`) : null),
-            badge(d.status),
-            btn('Ouvrir', async (b) => { const r = await guarded(b, () => api(`/companies/${c.id}/documents/${d.id}/url`)); if (r?.url) window.open(r.url, '_blank', 'noopener'); }, 'sm', 'eye'),
-            d.status !== 'accepted' ? btn('Accepter', async (b) => { const r = await guarded(b, () => api(`/companies/${c.id}/documents/${d.id}`, { method: 'PATCH', body: { status: 'accepted', note: '' } })); if (r) { c = r; draw(); } }, 'sm ok', 'check') : null,
-            d.status !== 'rejected' ? btn('Refuser', async (b) => { const note = await confirmBox('Refuser la pièce', 'Indiquez au membre ce qui ne va pas (illisible, périmée…).', { label: 'Refuser', cls: 'solid-danger', input: 'Note pour le membre' }); if (note === null) return; const r = await guarded(b, () => api(`/companies/${c.id}/documents/${d.id}`, { method: 'PATCH', body: { status: 'rejected', note } })); if (r) { c = r; draw(); } }, 'sm danger', 'x') : null,
-            canEdit() ? btn('', async (b) => { if (await confirmBox('Retirer la pièce ?', 'La pièce est retirée de la fiche (sa trace reste au journal).', { label: 'Retirer', cls: 'solid-danger' })) { const r = await guarded(b, () => api(`/companies/${c.id}/documents/${d.id}`, { method: 'DELETE' })); if (r) { c = r; draw(); } } }, 'sm ghost', 'trash') : null))
-            : empty('Aucune pièce envoyée.', 'file'))));
       }
       if (tab === 'medias') {
         const mediaCard = (field, label, help) => h('div', { class: 'card card-pad' }, h('h3', null, label), h('p', { class: 'help' }, help),
@@ -1004,7 +976,7 @@
   const ACTIONS = {
     'member.register': 'Inscription', 'member.login': 'Connexion', 'company.update': 'Fiche modifiée', 'company.submit': 'Fiche soumise', 'company.approved': 'Fiche validée', 'company.rejected': 'Fiche refusée',
     'company.suspended': 'Fiche suspendue', 'company.pending': 'Remise en attente', 'company.draft': 'Remise en brouillon', 'company.create': 'Entreprise créée', 'company.reminder': 'E-mail de rappel envoyé', 'company.remind.bulk': 'Relance groupée des fiches inachevées', 'company.flags': 'Visibilité modifiée', 'company.owner': 'Compte rattaché modifié',
-    'company.logo': 'Logo changé', 'company.cover': 'Couverture changée', 'company.document.add': 'Pièce ajoutée', 'company.document.remove': 'Pièce retirée', 'company.document.review': 'Pièce examinée', 'company.document.view': 'Pièce consultée',
+    'company.logo': 'Logo changé', 'company.cover': 'Couverture changée', 'company.document.add': 'Pièce ajoutée', 'company.document.remove': 'Pièce retirée', 'company.document.review': 'Pièce examinée', 'company.document.view': 'Pièce consultée', 'company.documents.purge': 'Pièces justificatives supprimées définitivement',
     'company.trash': 'Mise à la corbeille', 'company.restore': 'Restaurée', 'opportunity.create': 'Opportunité créée', 'opportunity.update': 'Opportunité modifiée', 'opportunity.published': 'Opportunité publiée', 'opportunity.rejected': 'Opportunité refusée',
     'opportunity.closed': 'Opportunité clôturée', 'opportunity.delete': 'Opportunité supprimée', 'opportunity.trash': 'Opportunité à la corbeille', 'request.create': 'Mise en relation', 'contact.create': 'Message de contact', 'message.reply': 'Réponse envoyée',
     'admin.login': 'Connexion administrateur', 'admin.locked': 'Compte administrateur bloqué', 'admin.password': 'Mot de passe changé', 'admin.create': 'Administrateur créé', 'admin.update': 'Administrateur modifié', 'settings.update': 'Paramètres modifiés',
@@ -1373,7 +1345,6 @@
     ['membership', 'Adhésion', [
       { key: 'membership.registrationOpen', label: 'Inscriptions ouvertes', type: 'checkbox' }, { key: 'membership.free', label: 'Adhésion gratuite', type: 'checkbox' },
       { key: 'membership.directoryRequiresLogin', label: 'Annuaire complet réservé aux membres connectés', type: 'checkbox' }, { key: 'membership.moderateOpportunities', label: 'Relire les opportunités avant publication', type: 'checkbox' },
-      { key: 'membership.requiredDocuments', label: 'Pièces obligatoires pour soumettre une fiche', type: 'docKinds' },
       { key: 'membership.welcomeMessage', label: 'Message de bienvenue (espace membre)', help: 'Affiché en haut de l’accueil de l’espace membre.', type: 'langArea', rows: 4 },
       { type: 'section', label: 'Charte des membres', help: 'La charte affichée sur le site (page « Charte des membres », lien du formulaire d’inscription) se modifie dans le menu Pages › Charte des membres.' },
     ]],
@@ -1424,7 +1395,7 @@
           { key: 'password', label: a ? 'Nouveau mot de passe (facultatif)' : 'Mot de passe', type: 'password', required: !a, full: true, help: '12 caractères minimum, avec majuscule, minuscule, chiffre et symbole.' },
           ...(a ? [{ key: 'active', label: 'Compte actif', type: 'checkbox' }] : []),
         ], draft),
-        h('div', { class: 'help' }, 'Super-administrateur : tout, y compris les administrateurs et la sauvegarde. Administrateur : tout le contenu et les paramètres. Modérateur : validation des fiches, des pièces, des opportunités et messages.')),
+        h('div', { class: 'help' }, 'Super-administrateur : tout, y compris les administrateurs et la sauvegarde. Administrateur : tout le contenu et les paramètres. Modérateur : validation des fiches, des opportunités et messages.')),
         actions: [{ label: 'Annuler', onclick: () => true }, { label: 'Enregistrer', cls: 'gold', icon: 'save', onclick: async (b) => {
           const body = { ...draft };
           if (!body.password) delete body.password;
@@ -1478,7 +1449,7 @@
           h('p', { class: 'help' }, '12 caractères minimum, avec majuscule, minuscule, chiffre et symbole. Vos autres sessions seront fermées.'),
           btn('Changer le mot de passe', async (b) => { const r = await guarded(b, () => api('/auth/password', { method: 'PUT', body: { currentPassword: cur.value, newPassword: next.value } })); if (r) { S.csrf = r.csrfToken; cur.value = ''; next.value = ''; toast('Mot de passe changé.'); } }, 'gold', 'shield'))),
         card('Services et sécurité', h('ul', { class: 'list-plain' },
-          line(sv.cloudinary, 'Cloudinary', 'Logos, images et pièces justificatives (pièces privées).'),
+          line(sv.cloudinary, 'Cloudinary', 'Logos, images et vidéos du site.'),
           line(sv.mail, 'E-mails Brevo', 'Codes de connexion, décisions, mises en relation, réponses.'),
           line(sv.twoFactor, 'Double vérification des administrateurs', 'Code envoyé par e-mail après le mot de passe.'),
           line(sv.notify, 'Alertes aux administrateurs', 'E-mail à chaque fiche soumise ou message reçu (ADMIN_NOTIFY_EMAIL).'),

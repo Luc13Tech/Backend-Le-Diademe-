@@ -1,11 +1,11 @@
-import { DOC_LABELS, MEMBER_TYPE_LABELS } from '../models/Company.js';
+import { MEMBER_TYPE_LABELS } from '../models/Company.js';
 
 /**
  * Présentation d'une fiche entreprise selon qui la regarde :
  * - « card »    : carte de l'annuaire (visible de tous) ;
  * - « public »  : fiche détaillée sans coordonnées (visiteur non connecté, si l'annuaire est réservé) ;
  * - « member »  : fiche complète pour un membre connecté ;
- * - « owner »   : tout, pièces comprises (sans lien de fichier), pour le propriétaire.
+ * - « owner »   : tout, pour le propriétaire (état de validation compris).
  */
 const sectorOf = (s) => (s && typeof s === 'object' && s.name ? { id: String(s._id || s.id), name: s.name, icon: s.icon || '' } : null);
 
@@ -49,7 +49,7 @@ export function companyView(c, level = 'card') {
   if (level === 'public') return { ...detail, contactsHidden: true };
   const contacts = { phone: o.phone || '', whatsapp: o.whatsapp || '', email: o.email || '', address: o.address || '' };
   if (level === 'member') return { ...detail, ...contacts };
-  // Propriétaire : tout, y compris l'état de validation et la liste des pièces.
+  // Propriétaire : tout, y compris l'état de validation.
   return {
     ...detail,
     ...contacts,
@@ -61,25 +61,17 @@ export function companyView(c, level = 'card') {
     submittedAt: o.submittedAt,
     reviewedAt: o.reviewedAt,
     approvedAt: o.approvedAt,
-    documents: (o.documents || []).map((d) => ({
-      id: String(d._id),
-      kind: d.kind,
-      kindLabel: DOC_LABELS[d.kind] || d.kind,
-      label: d.label || '',
-      fileName: d.fileName || '',
-      format: d.format,
-      bytes: d.bytes,
-      status: d.status,
-      note: d.note || '',
-      uploadedAt: d.uploadedAt,
-    })),
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
   };
 }
 
-/** Champs et pièces manquants pour pouvoir soumettre la fiche à validation. */
-export function missingForSubmission(c, requiredDocs = []) {
+/**
+ * Informations manquantes pour pouvoir envoyer la fiche au club.
+ * Aucune pièce justificative n'est demandée : le NINEA et le RCCM s'écrivent (facultatifs), sans fichier.
+ */
+export const REQUIRED_TOTAL = 8;
+export function missingForSubmission(c) {
   const missing = [];
   if (!c.name) missing.push('Raison sociale');
   if (!c.sector && !c.sectorOther) missing.push('Secteur d’activité');
@@ -87,18 +79,15 @@ export function missingForSubmission(c, requiredDocs = []) {
   if (!c.city) missing.push('Ville');
   if (!c.phone && !c.whatsapp) missing.push('Téléphone ou WhatsApp');
   if (!c.email) missing.push('E-mail de l’entreprise');
-  if (!c.description?.fr || c.description.fr.length < 40) missing.push('Présentation (40 caractères minimum)');
+  if (String(c.description?.fr || c.description?.en || '').trim().length < 40) missing.push('Présentation (40 caractères minimum)');
   if (!c.logo?.url) missing.push('Logo');
-  const kinds = new Set((c.documents || []).filter((d) => d.status !== 'rejected').map((d) => d.kind));
-  for (const k of requiredDocs) if (!kinds.has(k)) missing.push(`Pièce : ${DOC_LABELS[k] || k}`);
   return missing;
 }
 
 /** Taux de remplissage de la fiche (même calcul que dans l'espace membre). */
-export function completionOf(c, requiredDocs = []) {
-  const total = 9 + requiredDocs.length;
-  const missing = missingForSubmission(c, requiredDocs);
-  return { pct: Math.max(5, Math.round(((total - missing.length) / total) * 100)), missing };
+export function completionOf(c) {
+  const missing = missingForSubmission(c);
+  return { pct: Math.max(5, Math.round(((REQUIRED_TOTAL - missing.length) / REQUIRED_TOTAL) * 100)), missing };
 }
 
 /** Champs de la fiche modifiables (par le membre ou l'administration). */

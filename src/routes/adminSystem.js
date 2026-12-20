@@ -7,7 +7,7 @@ import { turnstileEnabled } from '../middleware/cloudflare.js';
 import { AdminUser } from '../models/AdminUser.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { BusinessRequest } from '../models/BusinessRequest.js';
-import { COMPANY_STATUSES, Company, DOC_KINDS, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS, SIZES, STATUS_LABELS } from '../models/Company.js';
+import { COMPANY_STATUSES, Company, MEMBER_TYPES, MEMBER_TYPE_LABELS, SIZES, STATUS_LABELS } from '../models/Company.js';
 import { ContactMessage } from '../models/ContactMessage.js';
 import { Banner, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
 import { Member } from '../models/Member.js';
@@ -42,14 +42,13 @@ router.get('/live', asyncHandler(async (_req, res) => res.json(await getLive()))
 router.get(
   '/badges',
   asyncHandler(async (_req, res) => {
-    const [pending, fresh, opportunities, messages, documents] = await Promise.all([
+    const [pending, fresh, opportunities, messages] = await Promise.all([
       Company.countDocuments({ deletedAt: null, status: 'pending' }),
       Company.countDocuments({ deletedAt: null, adminSeenAt: null, owner: T({ $ne: null }), status: T({ $ne: 'pending' }) }),
       Opportunity.countDocuments({ deletedAt: null, status: 'pending' }),
       ContactMessage.countDocuments({ deletedAt: null, status: 'new' }),
-      Company.countDocuments({ deletedAt: null, status: 'approved', 'documents.status': 'pending' }),
     ]);
-    res.json({ companies: pending + fresh, pending, fresh, opportunities, messages, documents });
+    res.json({ companies: pending + fresh, pending, fresh, opportunities, messages });
   })
 );
 
@@ -62,7 +61,6 @@ router.get(
       me: req.admin,
       roles: ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] })),
       companyStatuses: COMPANY_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] })),
-      documentKinds: DOC_KINDS.map((k) => ({ value: k, label: DOC_LABELS[k] })),
       sizes: SIZES,
       opportunityTypes: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })),
       opportunityStages: STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] })),

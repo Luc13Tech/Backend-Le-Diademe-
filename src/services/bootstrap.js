@@ -7,6 +7,11 @@ import { Company } from '../models/Company.js';
 import { CHARTER_FULL_EN, CHARTER_FULL_FR } from '../data/charter.js';
 import { CHARTER_TEXT, CHARTER_TEXT_EN, CLUB_INTRO, DOSSIER_SECTIONS, DOSSIER_SECTORS, DOSSIER_VALUES } from '../data/dossier.js';
 import { Settings } from '../models/Settings.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { audit } from './audit.js';
+import { missingForSubmission } from './companyService.js';
+import { cloudinaryReady, purgePrivateDocuments } from './media.js';
+import { notifyAdmins } from './mailer.js';
 import { checkPasswordStrength } from '../utils/password.js';
 
 /**
@@ -98,6 +103,7 @@ export async function bootstrapContent() {
   await fixFounderName();
   await fillEnglish();
   await enrichCharter();
+  await retireDocuments();
 }
 
 /**
@@ -265,4 +271,65 @@ export async function enrichCharter() {
   await page.save();
   await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: CHARTER_MIGRATION } });
   console.log('[init] Charte des membres complète intégrée (français et anglais).');
+}
+
+/**
+ * Fin des pièces justificatives (décision du club, décembre 2026) : le NINEA et le RCCM s'écrivent
+ * sur la fiche, mais plus aucun fichier n'est demandé ni conservé.
+ * 1. Tous les fichiers privés déjà envoyés sont supprimés DÉFINITIVEMENT de Cloudinary.
+ * 2. Les références sont effacées des fiches et le réglage « pièces obligatoires » est vidé.
+ * 3. Les fiches en brouillon qui n'étaient bloquées que par les pièces sont envoyées au club (« en attente »).
+ * Si Cloudinary ne répond pas, rien n'est marqué comme fait : la migration recommence au prochain démarrage.
+ */
+const DOCS_MIGRATION = 'pieces-retirees-v1';
+const T = (x) => mongoose.trusted(x);
+export async function retireDocuments() {
+  const st = await Settings.findById('main').select('appliedMigrations');
+  if (!st || (st.appliedMigrations || []).includes(DOCS_MIGRATION)) return;
+  const withDocs = await Company.find({ 'documents.0': T({ $exists: true }) }).select('documents').lean();
+  const ids = new Set(withDocs.flatMap((c) => (c.documents || []).map((d) => d.publicId).filter(Boolean)));
+  const removed = await AuditLog.find({ action: 'company.document.remove' }).select('details').lean();
+  for (const l of removed) if (l.details?.publicId) ids.add(String(l.details.publicId));
+
+  let files = 0;
+  if (cloudinaryReady()) {
+    try {
+      files = await purgePrivateDocuments([...ids]);
+    } catch (err) {
+      console.error('[init] Suppression des pièces sur Cloudinary impossible, nouvel essai au prochain démarrage :', err?.message || err);
+      return;
+    }
+  } else if (ids.size) {
+    console.warn('[init] Cloudinary non configuré : les anciennes pièces seront supprimées au prochain démarrage configuré.');
+    return;
+  }
+
+  const cleared = await Company.updateMany({ 'documents.0': T({ $exists: true }) }, { $set: { documents: [] } });
+  await Settings.updateOne({ _id: 'main' }, { $set: { 'membership.requiredDocuments': [] } });
+
+  const submitted = [];
+  const drafts = await Company.find({ deletedAt: null, status: 'draft', owner: T({ $ne: null }) });
+  for (const c of drafts) {
+    if (missingForSubmission(c).length) continue;
+    c.status = 'pending';
+    c.submittedAt = new Date();
+    await c.save();
+    submitted.push(c.name);
+    await audit(null, { action: 'company.submit', targetType: 'company', targetId: c._id, label: c.name, details: { auto: true, reason: 'Pièces justificatives retirées : fiche déjà complète.' }, actor: { type: 'system' } });
+  }
+  await audit(null, {
+    action: 'company.documents.purge',
+    targetType: 'company',
+    label: `Pièces justificatives retirées : ${files} fichier(s) supprimé(s), ${cleared.modifiedCount || 0} fiche(s) nettoyée(s)`,
+    details: { files, companies: cleared.modifiedCount || 0, submitted },
+    actor: { type: 'system' },
+  });
+  await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: DOCS_MIGRATION } });
+  console.log(`[init] Pièces justificatives retirées : ${files} fichier(s) supprimé(s), ${cleared.modifiedCount || 0} fiche(s), ${submitted.length} fiche(s) envoyée(s) au club.`);
+  if (submitted.length) {
+    notifyAdmins(`${submitted.length} fiche(s) à valider`, [
+      'Les pièces justificatives ne sont plus demandées. Ces fiches étaient complètes et n’attendaient que les pièces : elles sont maintenant « en attente » de validation.',
+      ...submitted.map((n) => `• ${n}`),
+    ]).catch((e) => console.error('[mail]', e.message));
+  }
 }

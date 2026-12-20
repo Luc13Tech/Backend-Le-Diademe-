@@ -18,7 +18,7 @@ export function invalidateSettings() {
 }
 
 /** Paramètres visibles par le site public (jamais les informations internes). */
-export function publicSettings(s, { turnstileSiteKey = '', docLabels = {} } = {}) {
+export function publicSettings(s, { turnstileSiteKey = '' } = {}) {
   const m = s.membership || {};
   return {
     club: s.club,
@@ -31,7 +31,6 @@ export function publicSettings(s, { turnstileSiteKey = '', docLabels = {} } = {}
       registrationOpen: m.registrationOpen !== false,
       free: m.free !== false,
       directoryRequiresLogin: m.directoryRequiresLogin !== false,
-      requiredDocuments: (m.requiredDocuments || []).map((k) => ({ kind: k, label: docLabels[k] || k })),
       charter: m.charter,
       welcomeMessage: m.welcomeMessage,
     },

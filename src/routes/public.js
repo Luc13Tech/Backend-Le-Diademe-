@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { requireTurnstile } from '../middleware/cloudflare.js';
 import { formLimiter, trackLimiter } from '../middleware/rateLimit.js';
-import { Company, DOC_LABELS, MEMBER_TYPES, MEMBER_TYPE_LABELS } from '../models/Company.js';
+import { Company, MEMBER_TYPES, MEMBER_TYPE_LABELS } from '../models/Company.js';
 import { ContactMessage } from '../models/ContactMessage.js';
 import { Banner, ClubSection, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
@@ -63,7 +63,7 @@ const oppView = (o, full) => ({
 router.get(
   '/settings',
   asyncHandler(async (_req, res) => {
-    res.json(publicSettings(await getSettings(), { turnstileSiteKey: env.cloudflare.turnstileSiteKey, docLabels: DOC_LABELS }));
+    res.json(publicSettings(await getSettings(), { turnstileSiteKey: env.cloudflare.turnstileSiteKey }));
   })
 );
 
@@ -92,7 +92,7 @@ router.get(
     ]);
     const counts = Object.fromEntries(sectorCounts.map((r) => [String(r._id), r.n]));
     res.json({
-      settings: publicSettings(v.settings, { turnstileSiteKey: env.cloudflare.turnstileSiteKey, docLabels: DOC_LABELS }),
+      settings: publicSettings(v.settings, { turnstileSiteKey: env.cloudflare.turnstileSiteKey }),
       stats: { companies: companiesCount, countries: countries.filter(Boolean).length, sectors: sectors.filter((s) => counts[String(s._id)]).length, opportunities: oppCount },
       sectors: sectors.map((s) => ({ id: String(s._id), name: s.name, icon: s.icon, description: s.description, companies: counts[String(s._id)] || 0 })),
       consortium: consortium.map((c) => companyView(c, 'card')),
