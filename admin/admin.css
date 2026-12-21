@@ -331,3 +331,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .prop-list li { gap: 14px; }
 .prop-actions select { width: 210px !important; min-width: 0; }
 @media (min-width: 900px) { .prop-actions { flex-wrap: nowrap; } }
+/* E-mail « Votre entreprise est validée » */
+.card-body.approval-mail { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line, #ece6d8); font-size: 14px; }
+.card-body.approval-mail > svg { width: 18px; height: 18px; color: var(--gold, #b8913f); flex: none; }
+.fresh-banner.mail-banner { background: #f3f7fd; border-color: #c9d8ef; }

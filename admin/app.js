@@ -791,7 +791,7 @@
   async function viewCompanies(q) {
     const status = q.status || '';
     const params = new URLSearchParams({ ...q, page: q.page || 1 });
-    const r = await api(`/companies?${params}`);
+    const [r, unmailed] = await Promise.all([api(`/companies?${params}`), canEdit() ? api('/companies/approval-mail/pending').catch(() => null) : null]);
     const total = Object.values(r.byStatus).reduce((a, n) => a + n, 0);
     const upd = (patch) => setQuery('#/companies', { ...q, page: 1, ...patch });
     const rows = r.items.map((c) => h('tr', { class: `click${c.isNew ? ' row-new' : ''}`, onclick: () => go(`#/companies/${c.id}`) },
@@ -813,6 +813,16 @@
       r.fresh ? h('div', { class: 'fresh-banner' }, icon('bell'), h('div', { class: 'grow' }, h('b', null, `${r.fresh} nouvelle${r.fresh > 1 ? 's' : ''} inscription${r.fresh > 1 ? 's' : ''}`), h('span', null, ' — repérées par la pastille « Nouvelle ». Elles cessent d’être nouvelles dès que vous ouvrez leur fiche.')),
         q.fresh === '1' ? null : btn('Les voir', () => setQuery('#/companies', { fresh: 1 }), 'sm gold'),
         btn('Tout marquer comme vu', async (b) => { if (await guarded(b, () => api('/companies/mark-seen', { method: 'POST', body: {} }))) { toast('Inscriptions marquées comme vues.'); refreshBadges(); setQuery('#/companies', { ...q, fresh: '' }); } }, 'sm')) : null,
+      unmailed?.count ? h('div', { class: 'fresh-banner mail-banner' }, icon('mail'), h('div', { class: 'grow' },
+        h('b', null, `${unmailed.count} entreprise${unmailed.count > 1 ? 's' : ''} validée${unmailed.count > 1 ? 's' : ''} sans e-mail de validation`),
+        h('span', null, unmailed.mailEnabled
+          ? ` — validée${unmailed.count > 1 ? 's' : ''} avant la mise en place de l’e-mail automatique, ou envoi échoué : ${unmailed.items.slice(0, 4).map((x) => x.name).join(', ')}${unmailed.count > 4 ? '…' : ''}.`
+          : ' — l’envoi d’e-mails n’est pas configuré (Brevo) : ajoutez BREVO_API_KEY et MAIL_FROM sur Render.')),
+        unmailed.mailEnabled ? btn('Les prévenir maintenant', async (b) => {
+          if (!(await confirmBox('Envoyer l’e-mail de validation ?', `Chaque entreprise concernée (${unmailed.count}) reçoit, à l’adresse de son compte membre, l’e-mail « Votre entreprise est validée ». Chacune ne le reçoit qu’une fois.`, { label: 'Envoyer' }))) return;
+          const res = await guarded(b, () => api('/companies/approval-mail/send-pending', { method: 'POST', body: {} }));
+          if (res) { toast(`${res.sent} e-mail${res.sent > 1 ? 's' : ''} envoyé${res.sent > 1 ? 's' : ''}${res.failed ? `, ${res.failed} en échec` : ''}.`); route(); }
+        }, 'sm gold', 'mail') : null) : null,
       h('div', { class: 'help', style: { margin: '0 0 12px' } }, 'Brouillon : l’entreprise est inscrite mais le membre n’a pas encore envoyé sa fiche au club (il lui manque par exemple le logo ou la présentation). Aucune pièce justificative n’est demandée. Elle passe « En attente » dès qu’il la soumet. Vous pouvez aussi la valider directement depuis sa fiche.'),
       tabs([['fresh', 'Nouvelles', r.fresh || 0], ['', 'Toutes', total], ['pending', 'En attente', r.byStatus.pending || 0], ['approved', 'Validées', r.byStatus.approved || 0], ['draft', 'Brouillons', r.byStatus.draft || 0], ['rejected', 'Refusées', r.byStatus.rejected || 0], ['suspended', 'Suspendues', r.byStatus.suspended || 0], ['reminders', 'Relances'], ['trash', 'Corbeille', r.trash]],
         q.trash === '1' ? 'trash' : q.fresh === '1' ? 'fresh' : status, (k) => (k === 'trash' ? setQuery('#/companies', { trash: 1 }) : k === 'fresh' ? setQuery('#/companies', { fresh: 1 }) : k === 'reminders' ? setQuery('#/companies', { view: 'reminders' }) : setQuery('#/companies', { status: k }))),
@@ -867,7 +877,7 @@
       const actions = [];
       const act = (path, msg, extra) => async (b) => {
         const r = await guarded(b, () => api(`/companies/${c.id}/${path}`, { method: 'POST', body: extra || {} }));
-        if (r) { c = r; toast(`${msg}${r.emailed ? ' — e-mail envoyé au membre.' : ''}`); refreshBadges(); draw(); }
+        if (r) { c = r; toast(`${msg}${r.mailInfo ? ` ${r.mailInfo}` : r.emailed ? ' — e-mail envoyé au membre.' : ''}`); refreshBadges(); draw(); }
       };
       if (!c.deletedAt) {
         if (['draft', 'rejected'].includes(c.status) && c.owner?.email && canEdit()) {
@@ -913,6 +923,14 @@
             ? btn('Restaurer', async (b) => { const r = await guarded(b, () => api(`/companies/${c.id}/restore`, { method: 'POST' })); if (r) { c = r; toast('Entreprise restaurée.'); draw(); } }, 'sm', 'restore')
             : btn('Corbeille', async (b) => { if (await confirmBox('Mettre à la corbeille ?', `« ${c.name} » disparaît de l’annuaire. Elle reste restaurable à tout moment.`, { label: 'Mettre à la corbeille', cls: 'solid-danger' })) { if (await guarded(b, () => api(`/companies/${c.id}`, { method: 'DELETE' }))) { toast('Entreprise mise à la corbeille.'); go('#/companies'); } } }, 'sm danger', 'trash')) : null),
         c.status === 'rejected' && c.rejectionReason ? h('div', { class: 'card-body' }, h('div', { class: 'missing' }, `Motif du refus : ${c.rejectionReason}`)) : null,
+        c.status === 'approved' && c.owner && !c.deletedAt ? h('div', { class: 'card-body approval-mail' }, icon('mail'),
+          h('span', { class: 'grow' }, c.approvalMailedAt
+            ? `E-mail « Votre entreprise est validée » envoyé le ${fmtDateTime(c.approvalMailedAt)} à ${c.owner.email}.`
+            : c.mailEnabled ? `Le membre (${c.owner.email}) n’a pas encore reçu l’e-mail « Votre entreprise est validée ».` : 'E-mail de validation non envoyé : l’envoi d’e-mails n’est pas configuré (Brevo).'),
+          canEdit() && c.mailEnabled ? btn(c.approvalMailedAt ? 'Renvoyer l’e-mail' : 'Envoyer l’e-mail de validation', async (b) => {
+            const r = await guarded(b, () => api(`/companies/${c.id}/approval-mail`, { method: 'POST', body: {} }));
+            if (r) { c = r; toast(r.mailInfo); draw(); }
+          }, c.approvalMailedAt ? 'sm' : 'sm gold', 'mail') : null) : null,
         c.status === 'suspended' && c.rejectionReason ? h('div', { class: 'card-body' }, h('div', { class: 'missing' }, `Motif de la suspension : ${c.rejectionReason}`)) : null);
       const T = [['fiche', 'Fiche'], ['medias', 'Logo et galerie'], ['visibilite', 'Visibilité'], ['compte', 'Compte membre'], ['activite', 'Historique']];
       const body = h('div');
@@ -975,7 +993,7 @@
 
   const ACTIONS = {
     'member.register': 'Inscription', 'member.login': 'Connexion', 'company.update': 'Fiche modifiée', 'company.submit': 'Fiche soumise', 'company.approved': 'Fiche validée', 'company.rejected': 'Fiche refusée',
-    'company.suspended': 'Fiche suspendue', 'company.pending': 'Remise en attente', 'company.draft': 'Remise en brouillon', 'company.create': 'Entreprise créée', 'company.reminder': 'E-mail de rappel envoyé', 'company.remind.bulk': 'Relance groupée des fiches inachevées', 'company.flags': 'Visibilité modifiée', 'company.owner': 'Compte rattaché modifié',
+    'company.approval.mail': 'E-mail de validation envoyé', 'company.approval.mail.bulk': 'E-mails de validation envoyés (groupé)', 'company.suspended': 'Fiche suspendue', 'company.pending': 'Remise en attente', 'company.draft': 'Remise en brouillon', 'company.create': 'Entreprise créée', 'company.reminder': 'E-mail de rappel envoyé', 'company.remind.bulk': 'Relance groupée des fiches inachevées', 'company.flags': 'Visibilité modifiée', 'company.owner': 'Compte rattaché modifié',
     'company.logo': 'Logo changé', 'company.cover': 'Couverture changée', 'company.document.add': 'Pièce ajoutée', 'company.document.remove': 'Pièce retirée', 'company.document.review': 'Pièce examinée', 'company.document.view': 'Pièce consultée', 'company.documents.purge': 'Pièces justificatives supprimées définitivement',
     'company.trash': 'Mise à la corbeille', 'company.restore': 'Restaurée', 'opportunity.create': 'Opportunité créée', 'opportunity.update': 'Opportunité modifiée', 'opportunity.published': 'Opportunité publiée', 'opportunity.rejected': 'Opportunité refusée',
     'opportunity.closed': 'Opportunité clôturée', 'opportunity.delete': 'Opportunité supprimée', 'opportunity.trash': 'Opportunité à la corbeille', 'request.create': 'Mise en relation', 'contact.create': 'Message de contact', 'message.reply': 'Réponse envoyée',

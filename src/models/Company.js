@@ -91,6 +91,8 @@ const schema = new mongoose.Schema(
     adminSeenAt: { type: Date, default: null },
     // Rappels envoyés par l'administration pour finir la fiche.
     lastReminderAt: { type: Date, default: null },
+    // E-mail « votre entreprise est validée » envoyé au compte membre (null = pas encore prévenue).
+    approvalMailedAt: { type: Date, default: null },
     reminderCount: { type: Number, default: 0, min: 0 },
     reviewedAt: { type: Date, default: null },
     reviewedBy: str(200),

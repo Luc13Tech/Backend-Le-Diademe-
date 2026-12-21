@@ -109,6 +109,39 @@ export async function sendCompanyDecision({ to, name, company, status, reason, l
   return sendMail({ to, name, subject: title, html, text });
 }
 
+/** « Votre entreprise est validée » : envoyé automatiquement au compte membre dès la validation. */
+export async function sendCompanyApproved({ to, name, company, slug, lang }) {
+  const club = (await getSettings().catch(() => null))?.club?.name || 'Le Diadème';
+  const site = env.siteUrl || '';
+  const hello = lang === 'en' ? `Hello${name ? ` ${name}` : ''},` : `Bonjour${name ? ` ${name}` : ''},`;
+  const fr = {
+    subject: `Félicitations : « ${company} » est validée par ${club}`,
+    title: `Votre entreprise est validée`,
+    paragraphs: [
+      `${hello}\nBonne nouvelle : la fiche de votre entreprise « ${company} » a été validée par le club. Elle fait désormais partie des membres de ${club} et apparaît dans l’annuaire.`,
+      `Dès maintenant, vous pouvez :\n• publier vos opportunités d’affaires ;\n• être contacté par les autres membres et entrer en relation avec eux ;\n• mettre à jour votre fiche (logo, présentation, galerie) depuis votre espace membre.`,
+      `Bienvenue dans le club !`,
+    ],
+    button: 'Voir ma fiche dans l’annuaire',
+    note: site ? `Votre espace membre : ${site}/espace-membre\nConnexion avec un code envoyé à cette adresse e-mail, sans mot de passe.` : '',
+  };
+  const en = {
+    subject: `Congratulations: “${company}” has been approved by ${club}`,
+    title: 'Your company has been approved',
+    paragraphs: [
+      `${hello}\nGood news: the profile of your company “${company}” has been approved by the club. It is now a member of ${club} and listed in the directory.`,
+      `From now on, you can:\n• publish your business opportunities;\n• be contacted by other members and connect with them;\n• update your profile (logo, presentation, gallery) from your member area.`,
+      'Welcome to the club!',
+    ],
+    button: 'See my company in the directory',
+    note: site ? `Your member area: ${site}/espace-membre\nSign in with a code sent to this e-mail address, no password needed.` : '',
+  };
+  const m = lang === 'en' ? en : fr;
+  const url = site ? (slug ? `${site}/membres/${encodeURIComponent(slug)}` : `${site}/espace-membre`) : '';
+  const { html, text } = await layout({ title: m.title, paragraphs: m.paragraphs, button: url ? { url, label: m.button } : null, footerNote: m.note });
+  return sendMail({ to, name, subject: m.subject, html, text });
+}
+
 /** Traduction des éléments manquants d'une fiche (libellés produits en français par le serveur). */
 const MISSING_EN = {
   'Raison sociale': 'Company name', 'Secteur d’activité': 'Business sector', Pays: 'Country', Ville: 'City',

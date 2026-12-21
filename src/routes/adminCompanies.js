@@ -11,7 +11,7 @@ import { Sector } from '../models/content.js';
 import { audit } from '../services/audit.js';
 import { parseCompanyInput } from '../services/companyInput.js';
 import { EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
-import { mailEnabled, sendCompanyDecision, sendCompletionReminder } from '../services/mailer.js';
+import { mailEnabled, sendCompanyApproved, sendCompanyDecision, sendCompletionReminder } from '../services/mailer.js';
 import { uploadImage } from '../services/media.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { day, sendCsv } from '../utils/csv.js';
@@ -48,6 +48,7 @@ async function fullView(c) {
   return {
     ...o,
     statusLabel: STATUS_LABELS[o.status],
+    mailEnabled: mailEnabled(),
     missing: missingForSubmission(c),
     counts: { opportunities, requestsSent: sent, requestsReceived: received },
     history: history.map((h) => ({ at: h.at, action: h.action, by: h.actorEmail, actorType: h.actorType, label: h.label, details: h.details })),
@@ -157,7 +158,8 @@ router.post(
       ...(status === 'approved' ? { approvedAt: now, reviewedAt: now, reviewedBy: req.admin.email } : {}),
     });
     await audit(req, { action: 'company.create', targetType: 'company', targetId: c._id, label: c.name });
-    res.status(201).json(await fullView(await findCompany(c._id)));
+    const mail = status === 'approved' && owner ? await notifyApproval(req, c) : '';
+    res.status(201).json({ ...(await fullView(await findCompany(c._id))), mailInfo: MAIL_INFO[mail] || '' });
   })
 );
 
@@ -265,6 +267,34 @@ router.post(
     }
     await audit(req, { action: 'company.sector.adopt', targetType: 'company', label: `« ${text} » → ${sector.name?.fr}`, details: { text, sector: String(sector._id), updated } });
     res.json({ ok: true, updated, sector: { id: String(sector._id), name: sector.name } });
+  })
+);
+
+// E-mail de validation : fiches validées dont le membre n'a pas encore été prévenu (anciennes validations,
+// envoi impossible au moment de la validation…). L'envoi groupé se fait uniquement sur demande de l'admin.
+const unmailedFilter = () => ({ deletedAt: null, status: 'approved', owner: T({ $ne: null }), approvalMailedAt: null });
+router.get(
+  '/approval-mail/pending',
+  asyncHandler(async (_req, res) => {
+    const items = await Company.find(unmailedFilter()).select('name slug approvedAt').sort({ approvedAt: -1 }).limit(200).lean();
+    res.json({ count: items.length, mailEnabled: mailEnabled(), items: items.map((c) => ({ id: String(c._id), name: c.name, approvedAt: c.approvedAt })) });
+  })
+);
+router.post(
+  '/approval-mail/send-pending',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    if (!mailEnabled()) throw new HttpError(400, MAIL_INFO.disabled);
+    const list = await Company.find(unmailedFilter()).sort({ approvedAt: -1 }).limit(200);
+    const out = { sent: 0, failed: 0, skipped: 0 };
+    for (const c of list) {
+      const r = await notifyApproval(req, c, { manual: true });
+      if (r === 'sent') out.sent += 1;
+      else if (r === 'failed') out.failed += 1;
+      else out.skipped += 1;
+    }
+    await audit(req, { action: 'company.approval.mail.bulk', targetType: 'company', label: `${out.sent} e-mail(s) de validation envoyé(s)`, details: out });
+    res.json(out);
   })
 );
 
@@ -380,6 +410,35 @@ router.put(
 
 // ───────── Décisions ─────────
 
+/**
+ * E-mail « votre entreprise est validée » au compte membre (adresse d'inscription).
+ * Envoyé automatiquement à chaque validation ; la date est notée pour savoir qui a été prévenu.
+ * Renvoie 'sent', 'no-owner', 'not-approved', 'disabled' (Brevo non configuré) ou 'failed'.
+ */
+export async function notifyApproval(req, c, { manual = false } = {}) {
+  if (c.status !== 'approved') return 'not-approved';
+  if (!c.owner) return 'no-owner';
+  if (!mailEnabled()) return 'disabled';
+  try {
+    const m = await Member.findById(c.owner._id || c.owner).select('lang name email deletedAt');
+    if (!m?.email || m.deletedAt) return 'no-owner';
+    await sendCompanyApproved({ to: m.email, name: m.name, company: c.name, slug: c.slug, lang: m.lang });
+    await Company.updateOne({ _id: c._id }, { $set: { approvalMailedAt: new Date() } });
+    c.approvalMailedAt = new Date();
+    await audit(req, { action: 'company.approval.mail', targetType: 'company', targetId: c._id, label: c.name, details: { to: m.email, manual } });
+    return 'sent';
+  } catch (err) {
+    console.error('[mail] validation :', err.message);
+    return 'failed';
+  }
+}
+const MAIL_INFO = {
+  sent: 'E-mail de validation envoyé au membre.',
+  'no-owner': 'Aucun compte membre rattaché : aucun e-mail envoyé.',
+  disabled: 'E-mail non envoyé : l’envoi d’e-mails n’est pas configuré (Brevo).',
+  failed: 'E-mail non envoyé (erreur Brevo) : vous pourrez le renvoyer depuis la fiche.',
+};
+
 async function decide(req, c, status, reason = '') {
   const previous = c.status;
   c.status = status;
@@ -395,7 +454,12 @@ async function decide(req, c, status, reason = '') {
   await audit(req, { action: `company.${status}`, targetType: 'company', targetId: c._id, label: c.name, details: { from: previous, reason } });
   let emailed = false;
   const notify = body(req).notify !== false;
-  if (notify && c.owner?.email && mailEnabled() && ['approved', 'rejected', 'suspended'].includes(status)) {
+  if (notify && status === 'approved') {
+    const r = await notifyApproval(req, c);
+    req.mailInfo = MAIL_INFO[r] || '';
+    return r === 'sent';
+  }
+  if (notify && c.owner?.email && mailEnabled() && ['rejected', 'suspended'].includes(status)) {
     try {
       const m = await Member.findById(c.owner._id || c.owner).select('lang name email');
       await sendCompanyDecision({ to: m.email, name: m.name, company: c.name, status, reason, lang: m.lang });
@@ -413,7 +477,18 @@ router.post(
     const c = await findCompany(req.params.id);
     if (body(req).verified === true) c.verified = true;
     const emailed = await decide(req, c, 'approved');
-    res.json({ ...(await fullView(await findCompany(c._id))), emailed });
+    res.json({ ...(await fullView(await findCompany(c._id))), emailed, mailInfo: req.mailInfo || '' });
+  })
+);
+
+router.post(
+  '/:id/approval-mail',
+  EDIT,
+  asyncHandler(async (req, res) => {
+    const c = await findCompany(req.params.id);
+    const r = await notifyApproval(req, c, { manual: true });
+    if (r !== 'sent') throw new HttpError(400, r === 'not-approved' ? 'La fiche doit d’abord être validée.' : MAIL_INFO[r]);
+    res.json({ ...(await fullView(await findCompany(c._id))), mailInfo: MAIL_INFO.sent });
   })
 );
 
@@ -438,7 +513,7 @@ router.post(
     if (!['draft', 'pending', 'approved'].includes(status)) throw new HttpError(400, 'Statut inconnu.');
     const c = await findCompany(req.params.id);
     const emailed = await decide(req, c, status, '');
-    res.json({ ...(await fullView(await findCompany(c._id))), emailed });
+    res.json({ ...(await fullView(await findCompany(c._id))), emailed, mailInfo: req.mailInfo || '' });
   })
 );
 
@@ -476,10 +551,13 @@ router.patch(
       if (!owner) throw new HttpError(404, 'Aucun compte membre avec cet e-mail. Le membre doit d’abord s’inscrire.');
       if (await Company.exists({ owner: owner._id, deletedAt: null, _id: T({ $ne: c._id }) })) throw new HttpError(409, 'Ce compte gère déjà une autre entreprise.');
     }
+    const changed = String(c.owner || '') !== String(owner?._id || '');
     c.owner = owner?._id || null;
+    if (changed) c.approvalMailedAt = null; // nouveau compte : il n'a pas encore été prévenu
     await c.save();
     await audit(req, { action: 'company.owner', targetType: 'company', targetId: c._id, label: c.name, details: { owner: email || null } });
-    res.json(await fullView(await findCompany(c._id)));
+    const mail = changed && owner && c.status === 'approved' ? await notifyApproval(req, c) : '';
+    res.json({ ...(await fullView(await findCompany(c._id))), mailInfo: MAIL_INFO[mail] || '' });
   })
 );
 
