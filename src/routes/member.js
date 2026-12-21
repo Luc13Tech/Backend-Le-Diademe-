@@ -179,13 +179,22 @@ router.post('/logout', accountLimiter, (_req, res) => {
 
 // ───────── Mon espace ─────────
 
-const ownCompany = async (member) => {
+/**
+ * Entreprise du membre connecté. Chaque compte ne voit et ne modifie QUE sa propre entreprise.
+ * Le site indique aussi l'entreprise affichée à l'écran (en-tête « X-Diademe-Company », ou jeton d'envoi
+ * d'image) : si un autre compte s'est connecté entre-temps dans le même navigateur, l'action est refusée
+ * au lieu de s'appliquer à la mauvaise entreprise.
+ */
+export const OTHER_ACCOUNT = 'Un autre compte est maintenant connecté dans ce navigateur. La page va se recharger.';
+const ownCompany = async (member, req) => {
   const c = await Company.findOne({ owner: member._id, deletedAt: null }).populate('sector', SECTOR_FIELDS).populate('otherSectors', SECTOR_FIELDS);
   if (!c) throw new HttpError(404, 'Aucune entreprise rattachée à votre compte. Contactez le club.');
+  const expected = req?.uploadCompanyId || String(req?.get?.('x-diademe-company') || '').trim();
+  if (expected && expected !== String(c._id)) throw new HttpError(409, OTHER_ACCOUNT);
   return c;
 };
-const approvedCompany = async (member) => {
-  const c = await ownCompany(member);
+const approvedCompany = async (member, req) => {
+  const c = await ownCompany(member, req);
   if (c.status !== 'approved') throw new HttpError(403, 'Votre entreprise doit d’abord être validée par le club.');
   return c;
 };
@@ -248,7 +257,8 @@ router.get(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    res.json({ token: uploadToken(req.member), uploadUrl: `${env.publicOrigin}/api/member`, expiresInSeconds: UPLOAD_SECONDS });
+    const c = await ownCompany(req.member, req);
+    res.json({ token: uploadToken(req.member, c._id), uploadUrl: `${env.publicOrigin}/api/member`, expiresInSeconds: UPLOAD_SECONDS });
   })
 );
 
@@ -259,7 +269,7 @@ router.get(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    res.json(companyView(await ownCompany(req.member), 'owner'));
+    res.json(companyView(await ownCompany(req.member, req), 'owner'));
   })
 );
 
@@ -268,7 +278,7 @@ router.put(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     if (c.status === 'suspended') throw new HttpError(403, 'Fiche suspendue : contactez le club.');
     const allowed = c.status === 'approved' ? EDITABLE_FIELDS.filter((f) => !LOCKED_AFTER_APPROVAL.includes(f)) : EDITABLE_FIELDS;
     const data = await parseCompanyInput(req.body, { allowed });
@@ -276,7 +286,7 @@ router.put(
     if (data.name && c.status !== 'approved') c.slug = await uniqueSlug(Company, data.name, c._id);
     await c.save();
     await audit(req, { action: 'company.update', targetType: 'company', targetId: c._id, label: c.name, details: { fields: Object.keys(data) } });
-    const fresh = await ownCompany(req.member);
+    const fresh = await ownCompany(req.member, req);
     res.json(companyView(fresh, 'owner'));
   })
 );
@@ -287,7 +297,7 @@ router.post(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     if (!['draft', 'rejected'].includes(c.status)) throw new HttpError(400, c.status === 'pending' ? 'Votre fiche est déjà en cours d’examen.' : 'Votre fiche n’a pas besoin d’être soumise.');
     const missing = missingForSubmission(c);
     if (missing.length) throw new HttpError(400, 'Fiche incomplète.', missing.map((m) => ({ path: 'fiche', message: m })));
@@ -297,7 +307,7 @@ router.post(
     await c.save();
     await audit(req, { action: 'company.submit', targetType: 'company', targetId: c._id, label: c.name });
     notifyAdmins(`Fiche à valider : ${c.name}`, [`${req.member.name} (${req.member.email}) a soumis la fiche de « ${c.name} ».`, `${c.city || ''} ${c.country || ''}`.trim()]).catch((e) => console.error('[mail]', e.message));
-    res.json(companyView(await ownCompany(req.member), 'owner'));
+    res.json(companyView(await ownCompany(req.member, req), 'owner'));
   })
 );
 
@@ -312,13 +322,13 @@ for (const field of ['logo', 'cover']) {
     requireMemberOrUpload,
     imageUpload,
     asyncHandler(async (req, res) => {
-      const c = await ownCompany(req.member);
+      const c = await ownCompany(req.member, req);
       editableOrThrow(c);
       const f = readFile(req, ['jpg', 'png', 'webp']);
       c[field] = await uploadImage(f.buffer, `companies/${c._id}/${field}`);
       await c.save();
       await audit(req, { action: `company.${field}`, targetType: 'company', targetId: c._id, label: c.name });
-      res.json(companyView(await ownCompany(req.member), 'owner'));
+      res.json(companyView(await ownCompany(req.member, req), 'owner'));
     })
   );
 }
@@ -329,14 +339,14 @@ router.post(
   requireMemberOrUpload,
   imageUpload,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     editableOrThrow(c);
     if (c.gallery.length >= MAX_GALLERY) throw new HttpError(400, `Galerie limitée à ${MAX_GALLERY} images.`);
     const f = readFile(req, ['jpg', 'png', 'webp']);
     const img = await uploadImage(f.buffer, `companies/${c._id}/gallery`);
     c.gallery.push({ ...img, caption: clean(req.body?.caption, 200) });
     await c.save();
-    res.json(companyView(await ownCompany(req.member), 'owner'));
+    res.json(companyView(await ownCompany(req.member, req), 'owner'));
   })
 );
 
@@ -345,13 +355,13 @@ router.delete(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     editableOrThrow(c);
     const g = isId(req.params.gid) ? c.gallery.id(req.params.gid) : null;
     if (!g) throw new HttpError(404, 'Image introuvable.');
     g.deleteOne();
     await c.save();
-    res.json(companyView(await ownCompany(req.member), 'owner'));
+    res.json(companyView(await ownCompany(req.member, req), 'owner'));
   })
 );
 
@@ -386,7 +396,7 @@ router.get(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     const items = await Opportunity.find({ company: c._id, deletedAt: null }).sort({ createdAt: -1 }).populate('sector', SECTOR_FIELDS);
     res.json({ items, types: OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_LABELS[t] })), stages: STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] })) });
   })
@@ -397,7 +407,7 @@ router.post(
   formLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await approvedCompany(req.member);
+    const c = await approvedCompany(req.member, req);
     const s = await getSettings();
     const moderated = s.membership?.moderateOpportunities !== false;
     const o = await Opportunity.create({ ...parseOpportunity(req.body), company: c._id, status: moderated ? 'pending' : 'published', publishedAt: moderated ? null : new Date() });
@@ -483,7 +493,7 @@ router.get(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     const box = req.query.box === 'sent' ? 'sent' : 'inbox';
     const filter = { deletedAt: null, ...(box === 'sent' ? { fromCompany: c._id } : { toCompany: c._id }), ...(box === 'inbox' ? { status: T({ $ne: 'archived' }) } : {}) };
     const items = await populateBr(BusinessRequest.find(filter).sort({ createdAt: -1 }).limit(200));
@@ -496,7 +506,7 @@ router.get(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     const r = isId(req.params.id) ? await populateBr(BusinessRequest.findOne({ _id: req.params.id, deletedAt: null, $or: T([{ fromCompany: c._id }, { toCompany: c._id }]) })) : null;
     if (!r) throw new HttpError(404, 'Demande introuvable.');
     if (String(r.toCompany._id) === String(c._id) && r.status === 'new') {
@@ -513,7 +523,7 @@ router.patch(
   accountLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const c = await ownCompany(req.member);
+    const c = await ownCompany(req.member, req);
     const status = ['read', 'replied', 'archived'].includes(body(req).status) ? body(req).status : null;
     if (!status) throw new HttpError(400, 'Statut inconnu.');
     const r = isId(req.params.id) ? await BusinessRequest.findOneAndUpdate({ _id: req.params.id, toCompany: c._id, deletedAt: null }, { $set: { status } }, { new: true }) : null;
@@ -527,7 +537,7 @@ router.post(
   formLimiter,
   requireMember,
   asyncHandler(async (req, res) => {
-    const from = await approvedCompany(req.member);
+    const from = await approvedCompany(req.member, req);
     const b = body(req);
     const key = clean(String(b.toCompany || ''), 180);
     const to = await Company.findOne({ status: 'approved', deletedAt: null, ...(isId(key) ? { _id: key } : { slug: key.toLowerCase() }) }).populate('owner', 'email name');
