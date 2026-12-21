@@ -1325,7 +1325,7 @@
       { key: 'home.showOpportunities', label: 'Opportunités récentes', type: 'checkbox' }, { key: 'home.showNews', label: 'Actualités', type: 'checkbox' }, { key: 'home.showEvents', label: 'Événements', type: 'checkbox' },
     ]],
     ['consortium', 'Consortium et fondateur', [
-      { type: 'section', label: 'Consortium' }, { key: 'consortium.name', label: 'Nom du consortium' }, { key: 'consortium.logo', label: 'Logo du consortium', type: 'image' }, { key: 'consortium.description', label: 'Présentation', type: 'langArea', rows: 5 },
+      { type: 'section', label: 'Consortium' }, { key: 'consortium.name', label: 'Nom du consortium' }, { key: 'consortium.url', label: 'Site web du consortium', help: 'Lien affiché sur le site du Diadème (accueil, page du club, pied de page) et déclaré à Google comme organisation liée. Ex. https://www.hassamanstate.com' }, { key: 'consortium.logo', label: 'Logo du consortium', type: 'image' }, { key: 'consortium.description', label: 'Présentation', type: 'langArea', rows: 5 },
       { type: 'section', label: 'Fondateur' }, { key: 'founder.name', label: 'Nom' }, { key: 'founder.title', label: 'Titre', type: 'lang', full: true }, { key: 'founder.photo', label: 'Photo', type: 'image' }, { key: 'founder.message', label: 'Mot du fondateur', help: 'Affiché sur l’accueil. Un clic dessus ouvre la page « Le fondateur ».', type: 'langArea', rows: 6 },
       { type: 'section', label: 'Page « Le fondateur »', help: 'Page ouverte en cliquant sur le mot du fondateur de l’accueil (adresse : /le-fondateur).' },
       { key: 'founder.pageActive', label: 'Afficher la page « Le fondateur »', type: 'checkbox' },

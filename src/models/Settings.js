@@ -17,7 +17,7 @@ const schema = new mongoose.Schema(
       logoLight: media(),
       favicon: media(),
     },
-    consortium: { name: str(120), description: lang(3000), logo: media() },
+    consortium: { name: str(120), description: lang(3000), logo: media(), url: link() },
     founder: {
       name: str(120),
       title: lang(160),

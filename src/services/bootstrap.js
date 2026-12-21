@@ -105,6 +105,7 @@ export async function bootstrapContent() {
   await enrichCharter();
   await retireDocuments();
   await faqWithoutDocuments();
+  await consortiumSite();
 }
 
 /**
@@ -394,4 +395,14 @@ export async function faqWithoutDocuments() {
   await audit(null, { action: 'content.update', targetType: 'faq', label: `FAQ : ${changed.length} question(s) réécrite(s) sans pièces justificatives`, details: { changed, toCheck: left }, actor: { type: 'system' } });
   await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: FAQ_MIGRATION } });
   console.log(`[init] FAQ sans pièces justificatives : ${changed.length} question(s) réécrite(s).${left.length ? ` À relire : ${left.join(' | ')}` : ''}`);
+}
+
+/** Site officiel du consortium Hassaman State, renseigné une seule fois (modifiable ensuite dans Réglages › Consortium). */
+const CONSORTIUM_MIGRATION = 'consortium-site-v1';
+export async function consortiumSite() {
+  const st = await Settings.findById('main').select('appliedMigrations consortium.url');
+  if (!st || (st.appliedMigrations || []).includes(CONSORTIUM_MIGRATION)) return;
+  const update = { $addToSet: { appliedMigrations: CONSORTIUM_MIGRATION } };
+  if (!st.consortium?.url) update.$set = { 'consortium.url': 'https://www.hassamanstate.com' };
+  await Settings.updateOne({ _id: 'main' }, update);
 }
