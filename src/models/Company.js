@@ -102,6 +102,8 @@ const schema = new mongoose.Schema(
     featured: { type: Boolean, default: false, index: true }, // mise en avant sur l'accueil
     consortium: { type: Boolean, default: false, index: true }, // membre du consortium Hassaman State
     order: { type: Number, default: 1000, min: 0, max: 100000 },
+    // Date de mise en avant : les entreprises mises en avant passent dans l'ordre où elles ont été ajoutées (file d'attente).
+    featuredAt: { type: Date, default: null },
     views: { type: Number, default: 0 },
     createdByAdmin: { type: Boolean, default: false },
     notes: str(3000), // notes internes de l'administration
@@ -110,5 +112,6 @@ const schema = new mongoose.Schema(
   baseOptions
 );
 schema.index({ status: 1, deletedAt: 1, order: 1 });
+schema.index({ status: 1, deletedAt: 1, featured: -1, featuredAt: 1, approvedAt: 1 });
 
 export const Company = mongoose.model('Company', schema);

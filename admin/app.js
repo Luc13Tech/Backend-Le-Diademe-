@@ -831,7 +831,7 @@
         selectEl([['', 'Tous les secteurs'], ...(S.config.sectors || []).map((x) => [x.id, x.name.fr])], q.sector, (v) => upd({ sector: v })),
         selectEl([['', 'Tous les pays'], ...r.countries.map((x) => [x, x])], q.country, (v) => upd({ country: v })),
         selectEl([['', 'Tous'], ['consortium', 'Consortium Hassaman State'], ['featured', 'Mises en avant'], ['verified', 'Vérifiées'], ['noowner', 'Sans compte membre'], ['othersector', 'Domaine « Autre » à classer']], q.flag, (v) => upd({ flag: v })),
-        selectEl([['', 'Tri : dernière modification'], ['name', 'Tri : nom'], ['order', 'Tri : ordre d’affichage']], q.sort, (v) => upd({ sort: v }))),
+        selectEl([['', 'Tri : dernière modification'], ['name', 'Tri : nom'], ['order', 'Tri : ordre sur le site (file)']], q.sort, (v) => upd({ sort: v }))),
       h('div', { class: 'card' }, r.items.length
         ? h('div', null, h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', null, h('tr', null, ['Entreprise', 'Secteur', 'Ville', 'Compte membre', 'Statut', 'Date'].map((t) => h('th', null, t)))), h('tbody', null, rows))),
           pager(r.page, r.pages, r.total, (p) => setQuery('#/companies', { ...q, page: p })))
@@ -963,9 +963,9 @@
         body.append(h('div', { class: 'grid g2' },
           card('Mise en valeur', h('div', null,
             flag('consortium', 'Membre du consortium Hassaman State', 'Affichée dans la section du consortium sur l’accueil.'),
-            flag('featured', 'Mise en avant', 'Affichée parmi les entreprises à la une de l’accueil.'),
+            flag('featured', 'Mise en avant', c.featured && c.featuredAt ? `À la une depuis le ${fmtDate(c.featuredAt)} : elle passe après les entreprises mises en avant avant elle.` : 'Affichée parmi les entreprises à la une de l’accueil, à la suite de celles déjà mises en avant.'),
             flag('verified', 'Membre vérifié', 'Badge de confiance sur la fiche et dans l’annuaire.'),
-            h('div', { class: 'row', style: { paddingTop: '14px' } }, h('div', { class: 'grow' }, h('div', null, 'Ordre d’affichage'), h('div', { class: 'help' }, 'Plus le nombre est petit, plus l’entreprise apparaît tôt.')), order,
+            h('div', { class: 'row', style: { paddingTop: '14px' } }, h('div', { class: 'grow' }, h('div', null, 'Ordre d’affichage'), h('div', { class: 'help' }, 'Laissez 1000 : l’entreprise garde sa place dans la file (ordre de validation, ou ordre de mise en avant). Un nombre plus petit la fait passer devant.')), order,
               canEdit() ? btn('OK', async (b) => { const r = await guarded(b, () => api(`/companies/${c.id}/flags`, { method: 'PATCH', body: { order: order.value } })); if (r) { c = r; toast('Ordre enregistré.'); } }, 'sm') : null))),
           card('Notes internes', h('div', { class: 'stack' }, h('p', { class: 'help' }, 'Visibles uniquement par l’administration.'), notes,
             canEdit() ? btn('Enregistrer les notes', async (b) => { const r = await guarded(b, () => api(`/companies/${c.id}/flags`, { method: 'PATCH', body: { notes: notes.value } })); if (r) { c = r; toast('Notes enregistrées.'); } }, 'sm', 'save') : null)),

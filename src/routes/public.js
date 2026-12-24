@@ -8,7 +8,7 @@ import { ContactMessage } from '../models/ContactMessage.js';
 import { Banner, ClubSection, Event, Faq, News, Page, Sector, Value } from '../models/content.js';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_TYPES, Opportunity, STAGES, STAGE_LABELS } from '../models/Opportunity.js';
 import { audit } from '../services/audit.js';
-import { companyView } from '../services/companyService.js';
+import { companyView, DIRECTORY_SORT, FEATURED_SORT, QUEUE_SORT } from '../services/companyService.js';
 import { companySeo, eventJsonLd, homeSeo, newsSeo, pageSeo, siteRobots, sitemapXml } from '../services/seo.js';
 import { notifyAdmins } from '../services/mailer.js';
 import { readMember } from '../services/memberSession.js';
@@ -81,8 +81,8 @@ router.get(
       Sector.find({ active: true, deletedAt: null }).sort({ order: 1 }).lean(),
       Company.aggregate([{ $match: LIVE_COMPANY }, { $group: { _id: '$sector', n: { $sum: 1 } } }]),
       Opportunity.countDocuments({ status: 'published', deletedAt: null }),
-      Company.find({ ...LIVE_COMPANY, consortium: true }).sort({ order: 1, approvedAt: 1 }).limit(40).select(CARD_FIELDS).populate('sector', SECTOR_FIELDS),
-      Company.find({ ...LIVE_COMPANY, featured: true }).sort({ order: 1, approvedAt: -1 }).limit(12).select(CARD_FIELDS).populate('sector', SECTOR_FIELDS),
+      Company.find({ ...LIVE_COMPANY, consortium: true }).sort(QUEUE_SORT).limit(40).select(CARD_FIELDS).populate('sector', SECTOR_FIELDS),
+      Company.find({ ...LIVE_COMPANY, featured: true }).sort(FEATURED_SORT).limit(12).select(CARD_FIELDS).populate('sector', SECTOR_FIELDS),
       Company.find(LIVE_COMPANY).sort({ approvedAt: -1 }).limit(8).select(CARD_FIELDS).populate('sector', SECTOR_FIELDS),
       Banner.find(activeNow()).sort({ order: 1 }).lean(),
       Value.find({ active: true, deletedAt: null }).sort({ order: 1 }).lean(),
@@ -141,7 +141,7 @@ router.get(
     }
     const limit = Math.min(48, Math.max(6, Number.parseInt(req.query.limit, 10) || 24));
     const page = pageOf(req.query.page);
-    const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'recent' ? { approvedAt: -1 } : { consortium: -1, featured: -1, order: 1, name: 1 };
+    const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'recent' ? { approvedAt: -1 } : DIRECTORY_SORT;
     const [items, total, countries] = await Promise.all([
       Company.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).select(CARD_FIELDS).populate('sector', SECTOR_FIELDS),
       Company.countDocuments(filter),

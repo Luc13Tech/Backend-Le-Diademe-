@@ -71,6 +71,16 @@ export function companyView(c, level = 'card') {
  * Aucune pièce justificative n'est demandée : le NINEA et le RCCM s'écrivent (facultatifs), sans fichier.
  */
 export const REQUIRED_TOTAL = 8;
+
+/**
+ * Classement « file d'attente » : chaque entreprise prend place DERRIÈRE celles déjà présentes.
+ * - Mises en avant : dans l'ordre où elles ont été mises en avant (featuredAt), la première d'abord.
+ * - Les autres : dans l'ordre de validation (approvedAt), la première validée d'abord.
+ * Le champ « ordre d'affichage » (1000 par défaut) permet seulement de faire passer une entreprise devant.
+ */
+export const QUEUE_SORT = { order: 1, approvedAt: 1, _id: 1 };
+export const DIRECTORY_SORT = { consortium: -1, featured: -1, order: 1, featuredAt: 1, approvedAt: 1, _id: 1 };
+export const FEATURED_SORT = { order: 1, featuredAt: 1, approvedAt: 1, _id: 1 };
 export function missingForSubmission(c) {
   const missing = [];
   if (!c.name) missing.push('Raison sociale');

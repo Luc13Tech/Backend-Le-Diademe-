@@ -10,7 +10,7 @@ import { Opportunity } from '../models/Opportunity.js';
 import { Sector } from '../models/content.js';
 import { audit } from '../services/audit.js';
 import { parseCompanyInput } from '../services/companyInput.js';
-import { EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
+import { DIRECTORY_SORT, EDITABLE_FIELDS, completionOf, missingForSubmission } from '../services/companyService.js';
 import { mailEnabled, sendCompanyApproved, sendCompanyDecision, sendCompletionReminder } from '../services/mailer.js';
 import { uploadImage } from '../services/media.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -78,7 +78,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const filter = buildFilter(req.query);
     const page = pageOf(req.query.page);
-    const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? { order: 1, name: 1 } : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
+    const sort = req.query.sort === 'name' ? { name: 1 } : req.query.sort === 'order' ? DIRECTORY_SORT : req.query.status === 'pending' ? { submittedAt: 1 } : { updatedAt: -1 };
     const [items, total, counts, countries] = await Promise.all([
       Company.find(filter).sort(sort).skip((page - 1) * PAGE).limit(PAGE)
         .select('name slug logo memberType status sector sectorOther city country email phone whatsapp description.fr featured verified consortium order submittedAt approvedAt createdAt updatedAt views owner adminSeenAt lastReminderAt reminderCount documents.status documents.kind')
@@ -153,6 +153,7 @@ router.post(
       status,
       consortium: b.consortium === true,
       featured: b.featured === true,
+      featuredAt: b.featured === true ? now : null,
       verified: b.verified === true,
       createdByAdmin: true,
       ...(status === 'approved' ? { approvedAt: now, reviewedAt: now, reviewedBy: req.admin.email } : {}),
@@ -524,6 +525,12 @@ router.patch(
     const b = body(req);
     const set = {};
     for (const k of ['featured', 'verified', 'consortium']) if (typeof b[k] === 'boolean') set[k] = b[k];
+    if (typeof b.featured === 'boolean') {
+      // Mise en avant : la nouvelle venue se place en fin de file ; retirée, elle perd sa place.
+      const cur = await Company.findById(req.params.id).select('featured featuredAt').lean();
+      if (b.featured && !cur?.featured) set.featuredAt = new Date();
+      if (!b.featured) set.featuredAt = null;
+    }
     if (b.order !== undefined) {
       const n = Number.parseInt(b.order, 10);
       if (!Number.isFinite(n) || n < 0 || n > 100000) throw new HttpError(400, 'Ordre invalide.');

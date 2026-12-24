@@ -106,6 +106,7 @@ export async function bootstrapContent() {
   await retireDocuments();
   await faqWithoutDocuments();
   await consortiumSite();
+  await queueOrder();
 }
 
 /**
@@ -405,4 +406,20 @@ export async function consortiumSite() {
   const update = { $addToSet: { appliedMigrations: CONSORTIUM_MIGRATION } };
   if (!st.consortium?.url) update.$set = { 'consortium.url': 'https://www.hassamanstate.com' };
   await Settings.updateOne({ _id: 'main' }, update);
+}
+
+/**
+ * Classement en file d'attente : date de mise en avant pour les entreprises déjà mises en avant
+ * (leur date de validation, pour garder l'ordre actuel), et date de validation manquante complétée.
+ */
+const QUEUE_MIGRATION = 'file-attente-v1';
+export async function queueOrder() {
+  const st = await Settings.findById('main').select('appliedMigrations');
+  if (!st || (st.appliedMigrations || []).includes(QUEUE_MIGRATION)) return;
+  const approved = await Company.find({ status: 'approved', approvedAt: null }).select('reviewedAt createdAt');
+  for (const c of approved) await Company.updateOne({ _id: c._id }, { $set: { approvedAt: c.reviewedAt || c.createdAt } });
+  const featured = await Company.find({ featured: true, featuredAt: null }).select('approvedAt createdAt');
+  for (const c of featured) await Company.updateOne({ _id: c._id }, { $set: { featuredAt: c.approvedAt || c.createdAt } });
+  await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: QUEUE_MIGRATION } });
+  console.log(`[init] File d'attente : ${approved.length} date(s) de validation complétée(s), ${featured.length} mise(s) en avant datée(s).`);
 }
