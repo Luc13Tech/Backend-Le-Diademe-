@@ -190,7 +190,8 @@ router.get(
     const limit = 20;
     const page = pageOf(req.query.page);
     const [items, total] = await Promise.all([
-      Opportunity.find(filter).sort({ publishedAt: -1 }).skip((page - 1) * limit).limit(limit).populate({ path: 'company', select: CARD_FIELDS, match: LIVE_COMPANY, populate: { path: 'sector', select: SECTOR_FIELDS } }).populate('sector', SECTOR_FIELDS),
+      // File d'attente : chaque nouvelle opportunité se place derrière celles déjà publiées.
+      Opportunity.find(filter).sort({ publishedAt: 1, _id: 1 }).skip((page - 1) * limit).limit(limit).populate({ path: 'company', select: CARD_FIELDS, match: LIVE_COMPANY, populate: { path: 'sector', select: SECTOR_FIELDS } }).populate('sector', SECTOR_FIELDS),
       Opportunity.countDocuments(filter),
     ]);
     res.json({
@@ -226,7 +227,8 @@ router.get(
     const limit = 12;
     const page = pageOf(req.query.page);
     const [items, total] = await Promise.all([
-      News.find(filter).sort({ publishedAt: -1 }).skip((page - 1) * limit).limit(limit).select('title slug excerpt cover publishedAt').lean(),
+      // File d'attente : chaque nouvelle actualité se place derrière celles déjà publiées.
+      News.find(filter).sort({ publishedAt: 1, _id: 1 }).skip((page - 1) * limit).limit(limit).select('title slug excerpt cover publishedAt').lean(),
       News.countDocuments(filter),
     ]);
     res.json({ items: items.map((n) => ({ id: String(n._id), slug: n.slug, title: n.title, excerpt: n.excerpt, cover: n.cover?.url || '', publishedAt: n.publishedAt })), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
