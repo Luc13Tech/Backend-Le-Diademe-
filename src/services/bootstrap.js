@@ -107,6 +107,7 @@ export async function bootstrapContent() {
   await faqWithoutDocuments();
   await consortiumSite();
   await queueOrder();
+  await priorityOrder();
 }
 
 /**
@@ -422,4 +423,20 @@ export async function queueOrder() {
   for (const c of featured) await Company.updateOne({ _id: c._id }, { $set: { featuredAt: c.approvedAt || c.createdAt } });
   await Settings.updateOne({ _id: 'main' }, { $addToSet: { appliedMigrations: QUEUE_MIGRATION } });
   console.log(`[init] File d'attente : ${approved.length} date(s) de validation complétée(s), ${featured.length} mise(s) en avant datée(s).`);
+}
+
+/** Ordre prioritaire du club : liste par défaut renseignée une fois, puis rangs recalculés à chaque démarrage. */
+const PRIORITY_MIGRATION = 'ordre-prioritaire-v1';
+export async function priorityOrder() {
+  const st = await Settings.findById('main').select('appliedMigrations consortium.priority');
+  if (!st) return;
+  let list = st.consortium?.priority || [];
+  if (!(st.appliedMigrations || []).includes(PRIORITY_MIGRATION)) {
+    const { DEFAULT_PRIORITY } = await import('../utils/priority.js');
+    if (!list.length) list = DEFAULT_PRIORITY;
+    await Settings.updateOne({ _id: 'main' }, { $set: { 'consortium.priority': list }, $addToSet: { appliedMigrations: PRIORITY_MIGRATION } });
+  }
+  const { applyPriority } = await import('./companyService.js');
+  const n = await applyPriority(list);
+  if (n) console.log(`[init] Ordre prioritaire : ${n} entreprise(s) reclassée(s).`);
 }

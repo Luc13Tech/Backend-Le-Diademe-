@@ -17,7 +17,14 @@ const schema = new mongoose.Schema(
       logoLight: media(),
       favicon: media(),
     },
-    consortium: { name: str(120), description: lang(3000), logo: media(), url: link() },
+    consortium: {
+      name: str(120),
+      description: lang(3000),
+      logo: media(),
+      url: link(),
+      // Entreprises toujours affichées en premier, dans cet ordre (une par ligne ; « / » pour un autre nom).
+      priority: { type: [{ type: String, trim: true, maxlength: 160 }], default: [], validate: { validator: (v) => v.length <= 60, message: '60 entreprises au maximum.' } },
+    },
     founder: {
       name: str(120),
       title: lang(160),

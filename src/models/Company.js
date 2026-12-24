@@ -104,6 +104,8 @@ const schema = new mongoose.Schema(
     order: { type: Number, default: 1000, min: 0, max: 100000 },
     // Date de mise en avant : les entreprises mises en avant passent dans l'ordre où elles ont été ajoutées (file d'attente).
     featuredAt: { type: Date, default: null },
+    // Rang dans l'ordre prioritaire du club (1 = toujours en premier) ; 9999 = file d'attente normale.
+    priority: { type: Number, default: 9999 },
     views: { type: Number, default: 0 },
     createdByAdmin: { type: Boolean, default: false },
     notes: str(3000), // notes internes de l'administration
@@ -113,5 +115,14 @@ const schema = new mongoose.Schema(
 );
 schema.index({ status: 1, deletedAt: 1, order: 1 });
 schema.index({ status: 1, deletedAt: 1, featured: -1, featuredAt: 1, approvedAt: 1 });
+schema.index({ status: 1, deletedAt: 1, priority: 1 });
+
+// Rang prioritaire recalculé dès qu'une entreprise est créée ou renommée.
+schema.pre('save', async function setPriority() {
+  if (!this.isNew && !this.isModified('name') && !this.isModified('acronym')) return;
+  const [{ getSettings }, { priorityOf }] = await Promise.all([import('../services/settingsService.js'), import('../utils/priority.js')]);
+  const s = await getSettings().catch(() => null);
+  this.priority = priorityOf(this, s?.consortium?.priority || []);
+});
 
 export const Company = mongoose.model('Company', schema);

@@ -1,4 +1,4 @@
-import { MEMBER_TYPE_LABELS } from '../models/Company.js';
+import { Company, MEMBER_TYPE_LABELS } from '../models/Company.js';
 
 /**
  * Présentation d'une fiche entreprise selon qui la regarde :
@@ -78,9 +78,25 @@ export const REQUIRED_TOTAL = 8;
  * - Les autres : dans l'ordre de validation (approvedAt), la première validée d'abord.
  * Le champ « ordre d'affichage » (1000 par défaut) permet seulement de faire passer une entreprise devant.
  */
-export const QUEUE_SORT = { order: 1, approvedAt: 1, _id: 1 };
-export const DIRECTORY_SORT = { consortium: -1, featured: -1, order: 1, featuredAt: 1, approvedAt: 1, _id: 1 };
-export const FEATURED_SORT = { order: 1, featuredAt: 1, approvedAt: 1, _id: 1 };
+// « priority » d'abord : l'ordre prioritaire du club (GNAH, LTC Advisory, Terratransport, Citrine Holding…) passe avant tout.
+export const QUEUE_SORT = { priority: 1, order: 1, approvedAt: 1, _id: 1 };
+export const DIRECTORY_SORT = { priority: 1, consortium: -1, featured: -1, order: 1, featuredAt: 1, approvedAt: 1, _id: 1 };
+export const FEATURED_SORT = { priority: 1, order: 1, featuredAt: 1, approvedAt: 1, _id: 1 };
+
+/** Recalcule le rang prioritaire de toutes les entreprises (au démarrage et après modification de la liste). */
+export async function applyPriority(list) {
+  const { priorityOf } = await import('../utils/priority.js');
+  const all = await Company.find({}).select('name acronym priority').lean();
+  let changed = 0;
+  for (const c of all) {
+    const p = priorityOf(c, list);
+    if (p !== c.priority) {
+      await Company.updateOne({ _id: c._id }, { $set: { priority: p } });
+      changed += 1;
+    }
+  }
+  return changed;
+}
 export function missingForSubmission(c) {
   const missing = [];
   if (!c.name) missing.push('Raison sociale');

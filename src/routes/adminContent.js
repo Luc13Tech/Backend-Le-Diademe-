@@ -1,3 +1,4 @@
+import { applyPriority } from '../services/companyService.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { allow } from '../middleware/auth.js';
@@ -226,6 +227,7 @@ router.put(
     doc.updatedBy = req.admin.email;
     await doc.save();
     invalidateSettings();
+    if (changed.includes('consortium')) await applyPriority(doc.consortium?.priority || []);
     await audit(req, { action: 'settings.update', targetType: 'settings', targetId: 'main', label: `Paramètres : ${changed.join(', ')}`, details: { before: Object.fromEntries(changed.map((g) => [g, before[g]])) } });
     res.json(doc);
   })
